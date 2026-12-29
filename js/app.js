@@ -2,7 +2,7 @@
 import { open, mem, getMeta, setMeta } from './store.js';
 import * as M from './model.js';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 const app = document.getElementById('app');
 const toastEl = document.getElementById('toast');
 
@@ -10,7 +10,7 @@ const toastEl = document.getElementById('toast');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ICON = {
   close: 'M5 5l10 10M15 5L5 15', plus: 'M10 4v12M4 10h12', search: 'M9 14.5a5.5 5.5 0 100-11 5.5 5.5 0 000 11zM13.5 13.5L17 17',
-  check: 'M4 10.5l4 4 8-9', back: 'M12 5l-5 5 5 5', list: 'M4 5.5h12M4 10h12M4 14.5h12',
+  check: 'M4 10.5l4 4 8-9', edit: 'M4 16l.8-3.4L13 4.4l2.6 2.6-8.2 8.2z', back: 'M12 5l-5 5 5 5', list: 'M4 5.5h12M4 10h12M4 14.5h12',
   star: 'M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z',
 };
 const icon = (n, fill = 'none') => `<svg width="20" height="20" viewBox="0 0 20 20" fill="${fill}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
@@ -85,7 +85,7 @@ function screenMap() {
   return `<div class="scroll">${head}<p class="soft" style="margin-top:6px">${plural(n.techniques, 'technique', 'techniques')}, ${plural(n.classes, 'class', 'classes')}</p>${going}${install}${remind}${groups}</div>${nav}`;
 }
 function techRow(c) {
-  const own = [...mem.details.values()].filter((d) => d.cardId === c.id && d.entryId).sort((a, b) => b.order - a.order);
+  const own = [...mem.details.values()].filter((d) => d.cardId === c.id && d.entryId && !d.deleted).sort((a, b) => b.order - a.order);
   const sub = c.type === 'Transition' ? (M.isConnected(c) ? route(c) : `Not connected: ${route(c)}`) : c.target;
   return `<div class="tech"><b>${esc(c.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}${own.map((d) => `<p class="mine">${d.key ? `<mark>${esc(d.text)}</mark>` : esc(d.text)}</p>`).join('')}</div>`;
 }
@@ -106,8 +106,12 @@ function hitSub(c) {
 function hits() {
   const q = draft.q.trim();
   if (!q) {
+    const keptNote = [...draft.more.map((d) => d.text), draft.text.trim()].filter(Boolean).join(' / ');
+    const open = draft.tech ? `<div class="box" style="flex:none;margin-bottom:14px"><p>Not saved yet: <b>${esc(techName())}</b></p><button class="link" data-act="resume">Continue</button></div>` : keptNote ? `<div class="box" style="flex:none;margin-bottom:14px"><p>Your note is kept: <span class="mine">${esc(keptNote)}</span>. Pick its technique.</p><button class="link" data-act="forget">Delete the note</button></div>` : '';
+    const saved = draft.entries.map((id) => mem.entries.get(id)).filter(Boolean);
+    const done = saved.length ? `<p class="sub">Saved in this class. Tap one to edit it.</p>${saved.map(savedRow).join('')}` : '';
     const r = draft.entries.length ? [] : M.recentCards(3); // later in the class, Finish needs the room
-    return `${r.length ? `<p class="sub">Logged recently</p>${r.map((c) => hitRow({ c, alias: '' })).join('')}` : ''}<h2 style="margin:16px 0 0">${draft.entries.length ? 'What else did you practice?' : 'What did you practice?'}</h2>${draft.entries.length ? '<button class="second" style="margin-top:14px;flex:none" data-act="finish-open">Finish class</button>' : ''}`;
+    return `${open}${done}${r.length ? `<p class="sub">Logged recently</p>${r.map((c) => hitRow({ c, alias: '' })).join('')}` : ''}<h2 style="margin:16px 0 0">${draft.entries.length ? 'What else did you practice?' : 'What did you practice?'}</h2>${draft.entries.length ? '<button class="second" style="margin-top:14px;flex:none" data-act="finish-open">Finish class</button>' : ''}`;
   }
   const found = M.search(q);
   const make = `<button class="make" data-act="create">${icon('plus')}<span>Create “${esc(q)}” as a new card</span></button>`;
@@ -117,6 +121,13 @@ function hits() {
   }
   if (!found.length) return `<h2 style="margin-bottom:4px">Nothing called “${esc(q)}” yet</h2><p class="soft" style="margin-bottom:8px">Try another name, or create it.</p>${make}`;
   return `<h2>Which one did you practice?</h2>${found.map(hitRow).join('')}${make}`;
+}
+const techName = () => (draft.tech.create ? draft.tech.create.name : M.anyCard(draft.tech.ref).name);
+function savedRow(e) {
+  const c = mem.cards.get(e.cardId);
+  const v = e.variation && mem.variations.get(e.variation)?.name;
+  const own = [...mem.details.values()].filter((d) => d.entryId === e.id && !d.deleted).map((d) => d.text).join(' / ');
+  return `<button class="hit" data-act="reopen" data-v="${e.id}"><span class="row"><b>${esc(c.name)}</b><span class="link" style="min-height:0;color:var(--ink)">Edit</span></span><span>${esc([v, M.sideName(c, e.side)].filter(Boolean).join(', '))}</span>${own ? `<span class="mine">${esc(own)}</span>` : ''}</button>`;
 }
 const hitRow = ({ c, alias }) => `<button class="hit" data-act="pick" data-v="${c.id}"><span class="row"><b>${esc(c.name)}</b><span>${esc(kindOf(c))}</span></span><span>${hitSub(c)}</span>${alias ? `<span>Also called ${esc(alias)}</span>` : ''}</button>`;
 
@@ -156,7 +167,7 @@ function screenDetail() {
   const missing = missingEnds(t, c);
   const vars = t.create ? [] : M.variationsOf(t.ref);
   const old = t.create ? [] : M.detailsOf(t.ref, t.side, t.variation);
-  const total = old.length + draft.more.length;
+  const total = old.filter((d) => !t.edits[d.id]?.deleted).length + draft.more.length;
   const other = draft.tag === 'Gi' ? 'gi' : 'no-gi';
   const both = !t.create && (M.needsBothQuestion(c, draft.tag)) ? `<div class="box"><p>${t.both === true ? `Tagged gi and no-gi.` : t.both === false ? `Stays ${c.tag.toLowerCase()} only.` : `This card is tagged ${c.tag.toLowerCase()}. Does it work in ${other} too?`}</p><div style="display:flex;gap:24px">${t.both == null ? `<button class="link" data-act="both" data-v="yes">Yes, tag it both</button><button class="tool" data-act="both" data-v="no">No, ${c.tag.toLowerCase()} only</button>` : '<button class="link" data-act="both" data-v="">Change</button>'}</div></div>` : '';
   return `<div class="top"><span class="soft" style="font-size:16px">${esc(niceDate(draft.date))}, ${draft.tag.toLowerCase()}</span><button class="icon" data-act="drop" aria-label="Choose another technique">${icon('close')}</button></div>
@@ -167,15 +178,29 @@ function screenDetail() {
   ${sw([[1, c.side1], [2, c.side2]], t.side, 'side')}
   <div><label class="ask" for="note">What’s the one thing to remember?</label>
   <textarea id="note" data-in="text" autocapitalize="sentences">${esc(draft.text)}</textarea>
-  <p class="error" id="miss" hidden>Write or dictate one thing first.</p>
+  <p class="error" id="miss" hidden>Write one thing, or tap a detail in All details to change it or star it.</p>
   <div class="tools"><button class="tool" data-act="star" aria-pressed="${draft.keyPoint}">${icon('star', draft.keyPoint ? 'var(--mark)' : 'none')}${draft.keyPoint ? '<mark>Key point</mark>' : 'Key point'}</button><button class="tool" data-act="another">${icon('plus')}Another</button><button class="tool" data-act="all" aria-expanded="${!!t.all}">${icon('list')}All details (${total})</button></div>
-  ${draft.more.map((d, i) => `<div class="line"><span class="mine">${d.key ? `<mark>${esc(d.text)}</mark>` : esc(d.text)}</span><button class="icon" style="flex:none" data-act="remove" data-v="${i}" aria-label="Remove this detail">${icon('close')}</button></div>`).join('')}
-  ${t.all ? old.map((d) => (draft.keyPoint || draft.more.some((m) => m.key) ? { ...d, key: false } : d)).map(detailLine).join('') || '<p class="line soft">No details on this side yet.</p>' : ''}</div>
-  <div class="pair bottom"><button class="second" data-act="add">Add technique</button><button class="main" data-act="finish">Finish</button></div></div>`;
+  ${draft.more.map((d, i) => line({ id: 'new-' + i, text: d.text, key: d.key, mine: true })).join('')}
+  ${t.all ? old.map((d) => line(nowDetail(d))).join('') || '<p class="line soft">No details on this side yet.</p>' : ''}
+  ${t.all && old.length ? '<p class="soft" style="font-size:15px;padding-top:8px;border-top:1px solid var(--line)">Tap a detail to change it, delete it or make it the key point.</p>' : ''}</div>
+  ${t.leaving ? `<div class="box bottom"><p>Leave without saving your changes to ${esc(c.name)}?</p><div style="display:flex;gap:24px"><button class="link" data-act="leave">Leave</button><button class="tool" data-act="stay">Keep editing</button></div></div>` : ''}
+  ${t.entryId ? '<div class="bottom"><button class="main" data-act="add">Save changes</button></div>' : '<div class="pair bottom"><button class="second" data-act="add">Add technique</button><button class="main" data-act="finish">Finish</button></div>'}</div>`;
 }
-function detailLine(d) {
-  const date = M.detailDate(d);
-  return `<div class="line"><span class="${date ? 'mine' : ''}">${date ? `<small>You, ${niceDate(date, { day: 'numeric', month: 'short' })}</small>` : ''}${d.key ? `<mark>${esc(d.text)}</mark>` : esc(d.text)}</span></div>`;
+// Existing details are changed in the draft first and only saved with the technique.
+const slot = () => `${draft.tech.side}|${draft.tech.variation || ''}`;
+const newKey = () => draft.keyPoint || draft.more.some((d) => d.key);
+function nowDetail(d) {
+  const t = draft.tech, e = t.edits[d.id] || {}, star = t.stars[slot()];
+  return { id: d.id, text: e.text ?? d.text, deleted: e.deleted, date: M.detailDate(d), mine: !!d.entryId || (e.text ?? d.text) !== d.text, key: !newKey() && (star === undefined ? d.key : star === d.id) };
+}
+const hasEdits = () => !!draft.tech && (Object.values(draft.tech.edits).some((e) => e.deleted || e.text?.trim()) || Object.keys(draft.tech.stars).length > 0);
+function line(d) {
+  if (d.deleted) return `<div class="line"><s class="soft">${esc(d.text)}</s><button class="link" style="flex:none" data-act="undelete" data-v="${d.id}">Undo</button></div>`;
+  if (draft.tech.editing === d.id) {
+    return `<div class="line" style="display:block"><textarea class="small" data-in="lineText" data-id="${d.id}" aria-label="Detail">${esc(d.text)}</textarea>
+      <div class="tools"><button class="tool" data-act="line-star" data-v="${d.id}" aria-pressed="${!!d.key}">${icon('star', d.key ? 'var(--mark)' : 'none')}${d.key ? '<mark>Key point</mark>' : 'Key point'}</button><button class="tool" data-act="line-delete" data-v="${d.id}">${icon('close')}Delete</button><button class="link" data-act="line-done">Done</button></div></div>`;
+  }
+  return `<button class="line" style="width:100%" data-act="line" data-v="${d.id}"><span class="${d.mine ? 'mine' : ''}">${d.date ? `<small>You, ${niceDate(d.date, { day: 'numeric', month: 'short' })}</small>` : ''}${d.key ? `<mark>${esc(d.text)}</mark>` : esc(d.text)}</span>${icon('edit')}</button>`;
 }
 function missingEnds(t, c) {
   const ends = t.create ? [['addFrom', t.create.from?.id], ['addTo', t.create.to?.id]] : [['addFrom', c.from], ['addTo', c.to]];
@@ -227,7 +252,7 @@ function screenBackup() {
   <p class="soft" style="margin-bottom:14px">${at ? `Last backup: ${when(at)}.${M.needsBackup() ? ' There are changes since then.' : ''}` : 'No backup yet.'}</p>
   <div class="stack"><button class="main" data-act="share">Save a backup</button><button class="quiet" data-act="download">Save to this phone’s Downloads</button></div>
   <p class="soft" style="margin-top:4px;font-size:16px">Choose Drive or email if you can, so it survives a lost phone.</p>
-  <div class="sect"><h2>Restore</h2>${pending ? `<p>This backup has ${plural(pending.classes, 'class', 'classes')} and ${plural(pending.techniques, 'technique', 'techniques')}, saved ${when(Date.parse(pending.saved))}. It replaces what is on this phone now: ${plural(n.classes, 'class', 'classes')} and ${plural(n.techniques, 'technique', 'techniques')}.</p><div class="stack"><button class="main" data-act="restore-yes">Replace with this backup</button><button class="quiet" data-act="restore-no">Cancel</button></div>` : `<p>Bring everything back from a backup file. You see what it holds before anything changes.</p><button class="second" data-act="restore">Choose a backup file</button>${undo ? `<button class="link" data-act="undo">Undo the last restore or erase (${when(undo.when)})</button>` : ''}`}<input type="file" id="file" hidden></div>
+  <div class="sect"><h2>Restore</h2>${pending ? `<p>This backup has ${plural(pending.classes, 'class', 'classes')} and ${plural(pending.techniques, 'technique', 'techniques')}, saved ${when(Date.parse(pending.saved))}. It replaces what is on this phone now: ${plural(n.classes, 'class', 'classes')} and ${plural(n.techniques, 'technique', 'techniques')}.</p><div class="stack"><button class="main" data-act="restore-yes">Replace with this backup</button><button class="quiet" data-act="restore-no">Cancel</button></div>` : `<p>Bring everything back from a backup file. To find one in Drive, open the menu (☰) in the file list. You see what it holds before anything changes.</p><button class="second" data-act="restore">Choose a backup file</button>${undo ? `<button class="link" data-act="undo">Undo the last restore or erase (${when(undo.when)})</button>` : ''}`}<input type="file" id="file" accept="text/plain" hidden></div>
   <div class="sect"><h2>Start over</h2>${sure ? `<p>This erases ${plural(n.classes, 'class', 'classes')} and ${plural(n.techniques, 'technique', 'techniques')} from this phone.</p><div class="stack"><button class="main" data-act="erase-yes">Erase everything</button><button class="quiet" data-act="erase-no">Cancel</button></div>` : '<p>Empty the map after trying the app with test classes.</p><button class="link" data-act="erase">Erase everything…</button>'}</div>
   <p class="soft" style="margin-top:28px;font-size:15px">Version ${VERSION}</p></div>`;
 }
@@ -269,15 +294,13 @@ function render() {
   const same = shown === h;
   const box = app.querySelector('.scroll,.form');
   const top = same && box ? box.scrollTop : 0;
-  const cur = document.activeElement?.dataset?.in;
-  const at = cur && document.activeElement.selectionStart;
   if (!same) { endQ = ''; sure = false; if (h !== '#/backup') pending = null; }
   app.innerHTML = SCREENS[h]();
   shown = h;
   const now = app.querySelector('.scroll,.form');
   if (now) now.scrollTop = top;
-  const el = same ? cur && app.querySelector(`[data-in="${cur}"]`) : app.querySelector({ '#/log': '#q', '#/log/detail': '#note', '#/log/from': '[data-in=endQ]', '#/log/to': '[data-in=endQ]' }[h] || 'none');
-  if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(same ? at : el.value.length, same ? at : el.value.length); } catch { /* not a text box */ } }
+  // Nothing here puts the cursor in a text box: the keyboard opens only when you tap one.
+  if (!same) { toastEl.hidden = true; offerUpdate(); }
   if (h.startsWith('#/log') && h !== '#/log/done') run(); else tick();
 }
 
@@ -285,22 +308,22 @@ function render() {
 let busy = false;
 async function saveTech() {
   const notes = [...draft.more, { text: draft.text, key: draft.keyPoint }].filter((n) => n.text.trim());
-  if (!notes.length) {
+  // Rewording or starring a detail that is already there counts as the one thing.
+  if (!notes.length && !hasEdits() && !draft.tech.entryId) {
     document.getElementById('miss').hidden = false;
-    const n = document.getElementById('note');
-    n.classList.add('miss');
-    n.focus();
+    document.getElementById('note').classList.add('miss');
+    document.getElementById('note').scrollIntoView({ block: 'center' });
     return false;
   }
   const t = draft.tech;
   const name = t.create ? t.create.name.trim() : M.anyCard(t.ref).name;
   const r = await M.saveTechnique(draft, { ...t, notes });
-  Object.assign(draft, { classId: r.classId, entries: [...draft.entries, r.entryId], added: draft.added + r.added, tech: null, newCard: null, text: '', keyPoint: false, more: [], q: '', lastSaved: name });
+  Object.assign(draft, { classId: r.classId, entries: [...new Set([...draft.entries, r.entryId])], added: draft.added + r.added, tech: null, newCard: null, text: '', keyPoint: false, more: [], q: '', lastSaved: name });
   await keep();
   return true;
 }
 function startTech(tech) {
-  draft.tech = { side: 1, variation: null, addFrom: true, addTo: true, both: null, all: false, ...tech };
+  draft.tech = { side: 1, variation: null, addFrom: true, addTo: true, both: null, all: false, edits: {}, stars: {}, editing: null, entryId: null, ...tech };
   keep();
   go('#/log/detail');
 }
@@ -310,7 +333,19 @@ const DO = {
   home: () => go('#/'), back: () => history.back(), log: startLog, backup: () => go('#/backup'),
   soon: (v) => toast(v),
   tag: (v) => { draft.tag = v; setMeta('lastTag', v); if (draft.classId) M.updateClass(draft.classId, { tag: v }); keep(); render(); },
-  pick: (v) => startTech({ ref: v, side: M.defaultSide(v), variation: M.defaultVariation(v) }),
+  pick: (v) => {
+    const again = [...draft.entries].reverse().find((id) => mem.entries.get(id)?.cardId === M.resolve(v));
+    if (again) return DO.reopen(again); // already logged today: open it instead of logging it twice
+    return DO.fresh(v);
+  },
+  reopen: (v) => {
+    const e = mem.entries.get(v);
+    if (draft.tech?.entryId === v) return go('#/log/detail');
+    startTech({ ref: e.cardId, side: e.side, variation: e.variation, entryId: v, all: true });
+  },
+  forget: () => { draft.text = ''; draft.more = []; draft.keyPoint = false; keep(); render(); },
+  resume: () => go('#/log/detail'),
+  fresh: (v) => startTech({ ref: v, side: M.defaultSide(v), variation: M.defaultVariation(v) }),
   create: () => { draft.newCard = { name: draft.q.trim().replace(/^./, (c) => c.toUpperCase()), type: '', from: null, to: null }; keep(); go('#/log/new'); },
   'new-type': (v) => { draft.newCard.type = v; keep(); render(); },
   end: (v) => go('#/log/' + v),
@@ -327,22 +362,48 @@ const DO = {
     if (n.type !== 'Transition') { n.from = null; n.to = null; }
     startTech({ create: { ...n } });
   },
-  side: (v) => { draft.tech.side = +v; keep(); render(); },
-  variation: (v) => { draft.tech.variation = v; keep(); render(); },
+  side: (v) => { draft.tech.side = +v; draft.tech.editing = null; keep(); render(); },
+  variation: (v) => { draft.tech.variation = v; draft.tech.editing = null; keep(); render(); },
   both: (v) => { draft.tech.both = v === '' ? null : v === 'yes'; keep(); render(); },
-  star: () => { draft.keyPoint = !draft.keyPoint; if (draft.keyPoint) draft.more.forEach((d) => { d.key = false; }); keep(); render(); },
+  star: () => { draft.keyPoint = !draft.keyPoint; if (draft.keyPoint) delete draft.tech.stars[slot()]; if (draft.keyPoint) draft.more.forEach((d) => { d.key = false; }); keep(); render(); },
   another: () => {
     if (draft.text.trim()) { draft.more.push({ text: draft.text.trim(), key: draft.keyPoint }); draft.text = ''; draft.keyPoint = false; keep(); render(); }
-    document.getElementById('note').focus();
   },
-  remove: (v) => { draft.more.splice(+v, 1); keep(); render(); },
-  all: () => { draft.tech.all = !draft.tech.all; render(); },
+  line: (v) => { draft.tech.editing = v; keep(); render(); },
+  'line-done': () => { draft.tech.editing = null; draft.more = draft.more.filter((d) => d.text.trim()); keep(); render(); },
+  'line-star': (v) => {
+    const t = draft.tech, i = v.startsWith('new-') ? +v.slice(4) : -1;
+    if (i >= 0) {
+      const on = !draft.more[i].key;
+      draft.more.forEach((d, n) => { d.key = on && n === i; });
+      if (on) { draft.keyPoint = false; delete t.stars[slot()]; }
+    } else {
+      const d = nowDetail(M.detailsOf(t.ref, t.side, t.variation).find((x) => x.id === v));
+      t.stars[slot()] = d.key ? '' : v;
+      draft.keyPoint = false;
+      draft.more.forEach((x) => { x.key = false; });
+    }
+    keep(); render();
+  },
+  'line-delete': (v) => {
+    if (v.startsWith('new-')) draft.more.splice(+v.slice(4), 1); else draft.tech.edits[v] = { deleted: true };
+    draft.tech.editing = null; keep(); render();
+  },
+  undelete: (v) => { delete draft.tech.edits[v]; keep(); render(); },
+  all: () => { draft.tech.all = !draft.tech.all; draft.tech.editing = null; keep(); render(); },
   // Closing keeps what you typed, in case you only picked the wrong technique.
-  drop: () => { draft.tech = null; draft.newCard = null; keep(); swap('#/log'); },
+  drop: () => {
+    if (!hasEdits() && !(draft.tech.entryId && (draft.text.trim() || draft.more.length))) return DO.leave();
+    draft.tech.leaving = true;
+    render();
+    app.querySelector('[data-act=leave]').scrollIntoView({ block: 'center' });
+  },
+  stay: () => { draft.tech.leaving = false; render(); },
+  leave: () => { if (draft.tech.entryId) { draft.text = ''; draft.more = []; draft.keyPoint = false; } draft.tech = null; draft.newCard = null; keep(); swap('#/log'); },
   add: async () => { if (await saveTech()) swap('#/log'); },
   finish: async () => { if (await saveTech()) { await finishClass(); swap('#/log/done'); } },
   'finish-open': async () => {
-    if (draft.text.trim() || draft.more.length) { toast('You have a note that is not saved. Pick its technique, or delete the text.'); return draft.tech ? go('#/log/detail') : go('#/log'); }
+    if (draft.text.trim() || draft.more.length || hasEdits()) { setTimeout(toast, 150, draft.tech ? 'Save this technique first, or close it.' : 'You have a note without a technique.'); return go(draft.tech ? '#/log/detail' : '#/log'); }
     await finishClass();
     if (location.hash.startsWith('#/log')) swap('#/log/done'); else go('#/log/done');
   },
@@ -362,12 +423,18 @@ document.addEventListener('click', async (e) => {
   busy = true; // a double tap can't save twice
   try { await DO[b.dataset.act](b.dataset.v, b.dataset); } catch (err) { saveFailed(err); } finally { busy = false; }
 });
-// Tapping Key point or a side while typing keeps the keyboard open.
-document.addEventListener('mousedown', (e) => { if (location.hash.startsWith('#/log') && e.target.closest('.tools,.switch')) e.preventDefault(); });
 document.addEventListener('input', (e) => {
   const k = e.target.dataset.in, v = e.target.value;
   if (!k) return;
   if (k === 'endQ') { endQ = v; document.getElementById('ends').innerHTML = endHits(location.hash.endsWith('from') ? 'from' : 'to'); return; }
+  if (k === 'lineText') {
+    const id = e.target.dataset.id;
+    if (id.startsWith('new-')) draft.more[+id.slice(4)].text = v;
+    else if (v.trim() && v !== M.detailsOf(draft.tech.ref, draft.tech.side, draft.tech.variation).find((d) => d.id === id).text) draft.tech.edits[id] = { text: v };
+    else delete draft.tech.edits[id]; // emptied or back to the original: no change
+    keep();
+    return;
+  }
   if (k === 'newName') draft.newCard.name = v; else draft[k] = v;
   if (k === 'q') { const h = document.getElementById('hits'); h.innerHTML = hits(); h.scrollTop = 0; }
   if (k === 'text') { e.target.classList.remove('miss'); document.getElementById('miss').hidden = true; }
@@ -388,11 +455,13 @@ let installEvent = null;
 let waiting = null;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; if (shown === '#/') render(); });
 addEventListener('appinstalled', () => { installEvent = null; if (shown === '#/') render(); });
+// Offered on My map only, so it never covers the buttons while you log a class.
+function offerUpdate() { if (waiting && shown === '#/') toast('A new version is ready.', ['Update', 'update']); }
 async function offline() {
   if (!('serviceWorker' in navigator)) return;
   const had = !!navigator.serviceWorker.controller;
   const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
-  const offer = (w) => { waiting = w; toast('A new version is ready.', ['Update', 'update']); };
+  const offer = (w) => { waiting = w; offerUpdate(); };
   if (reg.waiting && had) offer(reg.waiting);
   reg.addEventListener('updatefound', () => {
     const w = reg.installing;
@@ -407,8 +476,9 @@ try {
   await open();
   navigator.storage?.persist?.(); // asks Chrome not to clear the data when space is low
   draft = getMeta('draft') || null;
+  if (draft?.tech) draft.tech = { edits: {}, stars: {}, editing: null, entryId: null, ...draft.tech }; // drafts from version 0.1
   // A class left open on another day is closed by itself; an unsaved note is kept.
-  if (draft && draft.date !== M.today() && !draft.text && !draft.more.length) {
+  if (draft && draft.date !== M.today() && !draft.text && !draft.more.length && !hasEdits()) {
     if (draft.classId) await finishClass(); else draft = null;
     last = null;
   }

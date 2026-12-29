@@ -51,7 +51,7 @@ export function detailsOf(id, side, variation) {
   const r = resolve(id);
   const list = CAT.has(r) ? CAT.get(r).details : [...mem.details.values()].filter((d) => d.cardId === r);
   const mine = (d) => (d.entryId ? 0 : 1);
-  return list.filter((d) => d.side === side && (d.variation || null) === (variation || null))
+  return list.filter((d) => !d.deleted && d.side === side && (d.variation || null) === (variation || null))
     .sort((a, b) => mine(a) - mine(b) || (mine(a) === 0 ? b.order - a.order : a.order - b.order));
 }
 export const detailDate = (d) => { const e = d.entryId && mem.entries.get(d.entryId); return e ? mem.classes.get(e.classId)?.date : null; };
@@ -149,6 +149,8 @@ export function addFromCatalog(b, catId) {
 
 // ---------- Capture ----------
 // tech = { ref } for an existing card or { create: {type, name, from, to} }, plus side, variation, notes, addFrom, addTo, both.
+// tech.entryId: a technique already saved in this class, opened again.
+// tech.edits = { detailId: { text } or { deleted: true } }; tech.stars = { 'side|variation': detailId, or '' for none }.
 export async function saveTechnique(draft, tech) {
   const b = batch();
   const before = new Set(liveCards(b).map((c) => c.id));
@@ -176,19 +178,39 @@ export async function saveTechnique(draft, tech) {
   if (needsBothQuestion(card, draft.tag)) b.put('cards', { ...card, bothAsked: true, tag: tech.both === true ? 'Both' : card.tag });
 
   // The chosen variation can be a catalog one; use its copy.
-  const variation = tech.variation
-    ? b.all('variations').find((v) => v.cardId === cardId && (v.id === tech.variation || v.catalogLine === tech.variation))?.id || null : null;
-  const entry = b.put('entries', { id: newId(), classId: cls.id, cardId, side: tech.side, variation, created: Date.now(), isNew: !before.has(cardId) });
+  const ownVariation = (id) => (id ? b.all('variations').find((v) => v.cardId === cardId && (v.id === id || v.catalogLine === id))?.id || null : null);
+  const variation = ownVariation(tech.variation);
+  const notes = tech.notes.filter((n) => n.text.trim());
+  // Reopened: keep the same entry, unless you wrote something new on another side or variation.
+  const old = tech.entryId && b.get('entries', tech.entryId);
+  const reuse = old && (!notes.length || (old.side === tech.side && (old.variation || null) === variation));
+  const entry = reuse ? old : b.put('entries', { id: newId(), classId: cls.id, cardId, side: tech.side, variation, created: Date.now(), isNew: !before.has(cardId) });
 
   const sameList = (d) => d.cardId === cardId && d.side === tech.side && (d.variation || null) === variation;
-  tech.notes.filter((n) => n.text.trim()).forEach((n) => {
+  // Changes to details that were already on the card. Edits may name catalog lines; use your copies.
+  const ownDetail = (id) => b.all('details').find((d) => d.cardId === cardId && (d.id === id || d.catalogLine === id));
+  Object.entries(tech.edits || {}).forEach(([id, e]) => {
+    const d = ownDetail(id);
+    if (!d) return;
+    if (e.deleted) b.put('details', { ...d, deleted: today(), key: false });
+    // Once you reword a catalog detail it is your own, so it gets the class date like your other notes.
+    else if (e.text.trim() && e.text.trim() !== d.text) b.put('details', { ...d, text: e.text.trim(), edited: true, entryId: d.entryId || entry.id });
+  });
+  Object.entries(tech.stars || {}).forEach(([slot, id]) => {
+    const [side, v] = slot.split('|');
+    const chosen = id && ownDetail(id)?.id;
+    b.all('details').filter((d) => d.cardId === cardId && !d.deleted && d.side === +side && (d.variation || null) === ownVariation(v))
+      .forEach((d) => { if (d.key !== (d.id === chosen)) b.put('details', { ...d, key: d.id === chosen }); });
+  });
+
+  notes.forEach((n) => {
     if (n.key) b.all('details').filter((d) => sameList(d) && d.key).forEach((d) => b.put('details', { ...d, key: false }));
     const order = Math.max(0, ...b.all('details').filter(sameList).map((d) => d.order)) + 1;
     b.put('details', { id: lineId(b, cardId, 'D'), cardId, side: tech.side, variation, order, text: n.text.trim(), key: !!n.key, label: '', entryId: entry.id });
   });
   await b.commit();
   await setMeta('changed', Date.now());
-  return { classId: cls.id, entryId: entry.id, added: liveCards().filter((c) => !before.has(c.id)).length };
+  return { classId: cls.id, entryId: entry.id, cardId, added: liveCards().filter((c) => !before.has(c.id)).length };
 }
 export const needsBothQuestion = (card, tag) => card.tag !== 'Both' && card.tag !== tag && !card.bothAsked;
 
