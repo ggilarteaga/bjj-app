@@ -59,6 +59,15 @@ try:
     g.set_input_files('#file','/tmp/b.txt'); g.wait_for_selector('text=Replace with'); shot('restore',900); A('restore-yes'); g.wait_for_timeout(400)
     s=lambda x: {k:sorted(v,key=lambda r:r['id']) for k,v in x.items()}
     ok(s(db())==s(before),'restore identical'); A('undo'); g.wait_for_timeout(300); ok(len(db()['cards'])==0,'undo restore')
+    # version 0.2.1: the page itself can't move, and search sits above Finish class
+    g.set_input_files('#file','/tmp/b.txt'); g.wait_for_selector('text=Replace with'); A('restore-yes'); A('home'); g.evaluate("document.querySelector('.scroll').scrollTop=99999; window.scrollTo(0,500); document.documentElement.scrollTop=500; document.body.scrollTop=500")
+    ok(g.evaluate("(()=>{const r=document.querySelector('nav').getBoundingClientRect();return Math.round(r.bottom)===innerHeight&&document.querySelector('.scroll').scrollTop>0})()"),'bottom bar stays while the list scrolls')
+    A('log'); g.fill('#q','tijera'); T('.one'); g.fill('#note','z'); A('add'); Y=lambda s:g.locator(s).bounding_box()['y']
+    H=lambda h:(g.set_viewport_size({'width':412,'height':h}),g.wait_for_timeout(200))
+    H(860); g.reload(); g.wait_for_selector('#finish'); ok(Y('.hits h2')<Y('.search')<Y('#finish'),'question, search, Finish class'); shot('swap',860)
+    H(860); g.locator('#q').tap(); H(560); ok(not g.is_visible('#finish'),'Finish hides with the keyboard open'); H(860); ok(g.is_visible('#finish'),'and returns when it closes, even with the cursor in the box')
+    g.fill('#q','arm'); ok(not g.is_visible('#finish'),'and hides while there are results'); g.fill('#q','')
+    A('finish-open'); g.wait_for_selector('text=Class saved'); A('home'); A('backup'); H(560)
     # version 0.2: change details that already exist, and reopen a saved technique
     A('erase'); A('erase-yes'); A('home'); A('log'); g.fill('#q','flower'); T('.one'); 
     A('side','2'); ok(not typing(),'side'); A('side','1'); A('all'); ok(not typing(),'all details'); shot('list',900)
@@ -72,7 +81,7 @@ try:
     ok(sorted(x['text'] for x in F(d) if x['key'])==['Libera la pierna de abajo'] and len(F(d))==2,'reworded, starred, deleted'); ok([x for x in F(d) if x['key']][0]['entryId']==d['entries'][0]['id'],'reworded detail is yours')
     shot('reopen',860); A('reopen'); shot('reopened',900); g.fill('#note','otra cosa'); A('add'); d=db(); ok(len(d['entries'])==1 and len(F(d))==3,'reopened: same entry, one more detail')
     g.fill('#q','flower'); T('.one'); ok(g.locator('text=Save changes').count()==1,'picking it again reopens it'); A('side','2'); g.fill('#note','base ancha'); A('add'); d=db(); ok(len(d['entries'])==2 and len(F(d,2))==2,'other side is its own entry')
-    g.fill('#q','kimura'); g.locator('.hit').first.tap(); g.wait_for_timeout(120); g.fill('#note','nota suelta'); A('drop'); g.fill('#q',''); ok('Your note is kept' in g.inner_text('#app'),'kept note visible'); A('finish-open'); g.wait_for_timeout(250); ok(g.is_visible('#toast'),'warns about note'); A('forget'); A('finish-open'); g.wait_for_selector('text=Class saved'); ok(True,'finish after edits'); A('home'); A('backup')
+    g.fill('#q','kimura'); g.locator('.hit').first.tap(); g.wait_for_timeout(120); g.fill('#note','nota suelta'); A('drop'); H(860); g.fill('#q',''); ok('Your note is kept' in g.inner_text('#app'),'kept note visible'); A('finish-open'); g.wait_for_timeout(250); ok(g.is_visible('#toast'),'warns about note'); A('forget'); A('finish-open'); g.wait_for_selector('text=Class saved'); ok(True,'finish after edits'); A('home'); A('backup')
     ok(g.get_attribute('#file','accept')=='text/plain','file picker asks for text')
     # offline
     g.wait_for_timeout(500); g.reload(); g.wait_for_timeout(800); ok(g.evaluate("!!navigator.serviceWorker.controller"),'sw controls')

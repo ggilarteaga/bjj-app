@@ -3,15 +3,18 @@
 :root{--ink:#1E2430;--soft:#4C5668;--paper:#F7F8FA;--line:#D5DAE2;--edge:#C5CCD7;--tray:#E6E9EE;--mine:#2446A6;--mark:#FFE980}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html,body{margin:0;height:100%}
-body{background:var(--paper);color:var(--ink);font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;font-size:17px;line-height:1.35;-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
+html,body{margin:0;height:100%;overflow:hidden}
+/* The page itself never moves: only the lists inside it scroll, so the bottom bar stays put. */
+body{position:fixed;inset:0}
+body{background:var(--paper);color:var(--ink);font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;font-size:17px;line-height:1.35;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 button,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;padding:0;text-align:left;touch-action:manipulation}
 :focus-visible{outline:3px solid var(--mine);outline-offset:2px}
 h1,h2,h3,p{margin:0}
 h1{font-size:30px;line-height:1.15;font-weight:700}
 svg{flex:none}
-#app{height:100dvh;max-width:520px;margin:0 auto;display:flex;flex-direction:column}
+#app{height:100%;max-width:520px;margin:0 auto;display:flex;flex-direction:column}
+.scroll,.hits,.form{overscroll-behavior:contain}
 .scroll{flex:1;min-height:0;overflow-y:auto;padding:20px 20px 28px;display:flex;flex-direction:column}
 .soft{color:var(--soft)}
 .mine{color:var(--mine)}

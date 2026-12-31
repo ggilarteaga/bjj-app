@@ -2,7 +2,7 @@
 import { open, mem, getMeta, setMeta } from './store.js';
 import * as M from './model.js';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.2.1';
 const app = document.getElementById('app');
 const toastEl = document.getElementById('toast');
 
@@ -97,8 +97,19 @@ function screenFind() {
   return `<div class="top"><h1 style="font-size:26px">Log class</h1><button class="icon" data-act="home" aria-label="Close">${icon('close')}</button></div>
     ${draft.lastSaved ? `<p class="saved">${icon('check')}${esc(draft.lastSaved)} saved</p>` : ''}${classLine}
     <div class="find"><div class="hits" id="hits">${hits()}</div>
-    <label class="search">${icon('search')}<input id="q" data-in="q" type="search" aria-label="Search techniques" placeholder="Search or name a technique" value="${esc(draft.q)}" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="search"></label></div>`;
+    <label class="search">${icon('search')}<input id="q" data-in="q" type="search" aria-label="Search techniques" placeholder="Search or name a technique" value="${esc(draft.q)}" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="search"></label>
+    ${draft.entries.length ? `<button class="second" id="finish" style="margin-top:12px;flex:none" data-act="finish-open" ${finishHidden() ? 'hidden' : ''}>Finish class</button>` : ''}</div>`;
 }
+// Finish class makes room for the results while you search or the keyboard is open.
+// The keyboard makes the app shorter, which is how the app knows it is there.
+let tallest = 0;
+const finishHidden = () => !!draft?.q.trim() || (app.clientHeight < tallest - 150 && document.activeElement?.tagName === 'INPUT');
+function showFinish() {
+  const f = document.getElementById('finish');
+  if (f) f.hidden = finishHidden();
+}
+new ResizeObserver(() => { tallest = Math.max(tallest, app.clientHeight); showFinish(); }).observe(app);
+addEventListener('focusout', () => setTimeout(showFinish, 250));
 function hitSub(c) {
   if (c.type === 'Transition') return esc(route(c));
   return c.type === 'Submission' ? 'The finish itself, from any position' : esc(c.kind || 'Position');
@@ -111,7 +122,7 @@ function hits() {
     const saved = draft.entries.map((id) => mem.entries.get(id)).filter(Boolean);
     const done = saved.length ? `<p class="sub">Saved in this class. Tap one to edit it.</p>${saved.map(savedRow).join('')}` : '';
     const r = draft.entries.length ? [] : M.recentCards(3); // later in the class, Finish needs the room
-    return `${open}${done}${r.length ? `<p class="sub">Logged recently</p>${r.map((c) => hitRow({ c, alias: '' })).join('')}` : ''}<h2 style="margin:16px 0 0">${draft.entries.length ? 'What else did you practice?' : 'What did you practice?'}</h2>${draft.entries.length ? '<button class="second" style="margin-top:14px;flex:none" data-act="finish-open">Finish class</button>' : ''}`;
+    return `${open}${done}${r.length ? `<p class="sub">Logged recently</p>${r.map((c) => hitRow({ c, alias: '' })).join('')}` : ''}<h2 style="margin:16px 0 0">${draft.entries.length ? 'What else did you practice?' : 'What did you practice?'}</h2>`;
   }
   const found = M.search(q);
   const make = `<button class="make" data-act="create">${icon('plus')}<span>Create “${esc(q)}” as a new card</span></button>`;
@@ -436,7 +447,7 @@ document.addEventListener('input', (e) => {
     return;
   }
   if (k === 'newName') draft.newCard.name = v; else draft[k] = v;
-  if (k === 'q') { const h = document.getElementById('hits'); h.innerHTML = hits(); h.scrollTop = 0; }
+  if (k === 'q') { const h = document.getElementById('hits'); h.innerHTML = hits(); h.scrollTop = 0; showFinish(); }
   if (k === 'text') { e.target.classList.remove('miss'); document.getElementById('miss').hidden = true; }
   keep();
 });
