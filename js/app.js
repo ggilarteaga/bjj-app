@@ -2,7 +2,7 @@
 import { open, mem, getMeta, setMeta } from './store.js';
 import * as M from './model.js';
 
-export const VERSION = '0.2.1';
+export const VERSION = '0.3.0';
 const app = document.getElementById('app');
 const toastEl = document.getElementById('toast');
 
@@ -11,6 +11,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const ICON = {
   close: 'M5 5l10 10M15 5L5 15', plus: 'M10 4v12M4 10h12', search: 'M9 14.5a5.5 5.5 0 100-11 5.5 5.5 0 000 11zM13.5 13.5L17 17',
   check: 'M4 10.5l4 4 8-9', edit: 'M4 16l.8-3.4L13 4.4l2.6 2.6-8.2 8.2z', back: 'M12 5l-5 5 5 5', list: 'M4 5.5h12M4 10h12M4 14.5h12',
+  next: 'M8 5l5 5-5 5', filter: 'M3 5h14M6 10h8M8.5 15h3', map: 'M4 3v14M4 6h5M4 14h5M12 4h5v4h-5zM12 12h5v4h-5z',
+  book: 'M4 3.5h9a3 3 0 013 3v10H7a3 3 0 01-3-3zM4 13.5a3 3 0 013-3h9', chat: 'M4 4h12v9H9l-4 3.5V13H4z',
   star: 'M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z',
 };
 const icon = (n, fill = 'none') => `<svg width="20" height="20" viewBox="0 0 20 20" fill="${fill}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
@@ -35,12 +37,30 @@ function toast(text, action) {
 }
 
 // ---------- Moving between screens. The phone's back button works because each screen has an address. ----------
-const go = (h) => { if (location.hash === h) render(); else location.hash = h; };
+// Each step in the phone's history remembers where you came from, the side you were on and how far you had scrolled.
+const seen = () => history.state || {};
+const note = (patch) => history.replaceState({ ...seen(), ...patch }, '');
+let arriving = null;
+const go = (h) => {
+  if (location.hash === h) return render();
+  note({ top: app.querySelector('.scroll,.form')?.scrollTop || 0 });
+  location.hash = h;
+};
+const visit = (h, extra = {}) => { arriving = { back: placeName(), ...extra }; go(h); };
+const openCard = (id, side) => visit('#/card/' + M.resolve(id), side ? { side } : {});
+const openPath = (id, side) => visit('#/path/' + M.resolve(id), { side });
+function placeName() {
+  const [, screen, id] = shown.split('/');
+  if (screen === 'card') return M.anyCard(id).name;
+  if (screen === 'path') return endText(id, sideNow(id));
+  return shown === '#/log/done' ? 'Class saved' : 'My map';
+}
+const sideNow = (id) => seen().side || M.defaultSide(id);
 const swap = (h) => { history.replaceState(null, '', h); render(); };
 
 // ---------- The class being logged. Saved at every change, so a call or a locked phone loses nothing. ----------
 let draft = null;
-const emptyDraft = () => ({ date: M.today(), tag: getMeta('lastTag') || 'Gi', topic: '', classId: null, entries: [], added: 0, q: '', text: '', keyPoint: false, more: [], tech: null, lastSaved: '', ms: 0 });
+const emptyDraft = () => ({ date: M.today(), started: M.today(), tag: getMeta('lastTag') || 'Gi', topic: '', classId: null, entries: [], added: 0, q: '', text: '', keyPoint: false, more: [], tech: null, lastSaved: '', ms: 0 });
 const keep = () => {
   if (since) { tick(); since = Date.now(); } // the test timer is saved too
   return setMeta('draft', draft).catch(saveFailed);
@@ -65,34 +85,156 @@ async function finishClass() {
 }
 let last = null;
 
-// ---------- Screen: My map (first version: the list; paths and cards come in session 2) ----------
+// ---------- Screen: My map ----------
+const NO_FILTER = { type: '', kind: null, sort: 'type' };
+let filter = { ...NO_FILTER };
+let mapQ = '';
+const TYPES = ['Position', 'Submission', 'Transition'];
+const navBar = () => `<nav><button aria-current="page" data-act="home">${icon('map')}My map</button><button data-act="soon" data-v="The catalog comes in session 3. Until then, find its cards in Log class.">${icon('book')}Catalog</button><button class="log" data-act="log">Log class</button><button data-act="soon" data-v="Review comes in session 3. Your techniques are already being scheduled.">${icon('chat')}Review</button></nav>`;
 function screenMap() {
   const n = M.counts();
-  const nav = `<nav><button aria-current="page" data-act="home">My map</button><button data-act="soon" data-v="The catalog comes in session 3. Until then, find its cards in Log class.">Catalog</button><button class="log" data-act="log">Log class</button><button data-act="soon" data-v="Review comes in session 3. Your techniques are already being scheduled.">Review</button></nav>`;
   const going = draft && (draft.entries.length || draft.text || draft.tech) ? `<div class="box" style="margin-top:18px"><p>${draft.entries.length ? `Class in progress: ${plural(draft.entries.length, 'technique', 'techniques')} saved.` : 'You started logging a class.'}</p><div class="pair" style="gap:24px"><button class="link" data-act="log">Continue</button>${draft.entries.length ? '<button class="link" style="text-decoration:none" data-act="finish-open">Finish it</button>' : ''}</div></div>` : '';
   const install = installEvent ? '<div class="box" style="margin-top:18px"><p>Add the app to your home screen to open it without internet and keep your data safe.</p><button class="link" data-act="install">Add to home screen</button></div>' : '';
   const remind = M.needsBackup() ? '<div class="box" style="margin-top:18px"><p>You have classes that are not in a backup yet.</p><button class="link" data-act="backup">Save a backup</button></div>' : '';
   const head = `<div style="display:flex;justify-content:space-between;align-items:center"><h1>${n.techniques ? 'My map' : 'Start your map'}</h1><button class="link" data-act="backup">Backup</button></div>`;
   if (!n.techniques) {
-    return `<div class="scroll">${head}<p style="margin-top:6px">Log a class to add your first techniques. They join your map here.</p>${going}${install}</div>${nav}`;
+    return `<div class="scroll">${head}<p style="margin-top:6px">Log a class to add your first techniques. They join your map here.</p>${going}${install}</div>${navBar()}`;
   }
-  const groups = ['Position', 'Submission', 'Transition'].map((t) => {
-    const of = M.liveCards().filter((c) => c.type === t);
-    if (!of.length) return '';
-    const kinds = [...new Set(of.map((c) => c.kind))].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
-    return `<h2 class="group">${t}s<span>${of.length}</span></h2>${kinds.map((k) => `<h3 class="sub">${esc(k || 'Other')}</h3>${of.filter((c) => c.kind === k).sort((a, b) => a.name.localeCompare(b.name)).map(techRow).join('')}`).join('')}`;
-  }).join('');
-  return `<div class="scroll">${head}<p class="soft" style="margin-top:6px">${plural(n.techniques, 'technique', 'techniques')}, ${plural(n.classes, 'class', 'classes')}</p>${going}${install}${remind}${groups}</div>${nav}`;
+  return `<div class="scroll">${head}<p class="soft" style="margin-top:6px">${plural(n.techniques, 'technique', 'techniques')}, ${plural(n.classes, 'class', 'classes')}</p>${going}${install}${remind}
+    <div style="margin-top:16px">${sw([['paths', 'Connections'], ['list', 'Techniques']], mapView(), 'map-view')}</div>
+    <div class="pair" style="margin-top:14px"><label class="search thin">${icon('search')}<input data-in="mapQ" type="search" aria-label="Search my map" placeholder="Search my map" value="${esc(mapQ)}" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="search"></label><button class="filter" data-act="filter">${icon('filter')}Filter</button></div>
+    <div id="maplist">${mapList()}</div></div>${navBar()}`;
 }
-function techRow(c) {
-  const own = [...mem.details.values()].filter((d) => d.cardId === c.id && d.entryId && !d.deleted).sort((a, b) => b.order - a.order);
-  const sub = c.type === 'Transition' ? (M.isConnected(c) ? route(c) : `Not connected: ${route(c)}`) : c.target;
-  return `<div class="tech"><b>${esc(c.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}${own.map((d) => `<p class="mine">${d.key ? `<mark>${esc(d.text)}</mark>` : esc(d.text)}</p>`).join('')}</div>`;
+const mapView = () => getMeta('mapView') || 'paths';
+const kindName = (c) => c.kind || 'Other';
+const filtered = () => M.liveCards().filter((c) => (!filter.type || c.type === filter.type) && (filter.kind === null || kindName(c) === filter.kind));
+const sortKinds = (list) => [...new Set(list)].sort((a, b) => (a === 'Other') - (b === 'Other') || a.localeCompare(b));
+function mapList() {
+  const q = mapQ.trim();
+  const found = q && new Set(M.search(q, (c) => M.inMap(c.id)).map((r) => r.c.id));
+  const list = filtered().filter((c) => !q || found.has(c.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const on = filter.type ? `<div class="on"><span>Showing: ${esc(filter.type.toLowerCase())}s${filter.kind ? `, ${esc(filter.kind.toLowerCase())}` : ''}</span><button class="link" data-act="filter-clear">Show all</button></div>` : '';
+  if (!list.length) return `${on}<p style="margin-top:22px">${q ? `Nothing called “${esc(q)}” in ${filter.type ? 'this part of your map' : 'your map'}.` : 'Nothing here.'}</p>`;
+  const show = mapView() === 'paths' ? pathBox : techRow;
+  if (filter.sort !== 'type') return `${on}<div class="cards" style="margin-top:20px">${(filter.sort === 'za' ? list.reverse() : list).map((c) => show(c, true)).join('')}</div>`;
+  return on + TYPES.map((t) => {
+    const of = list.filter((c) => c.type === t);
+    if (!of.length) return '';
+    return `<h2 class="group">${t}s<span>${of.length}</span></h2>${sortKinds(of.map(kindName)).map((k) => `<h3 class="sub">${esc(k)}</h3><div class="cards">${of.filter((c) => kindName(c) === k).map((c) => show(c)).join('')}</div>`).join('')}`;
+  }).join('');
+}
+const count = (n, way) => `${n} ${n === 1 ? 'way' : 'ways'} ${way}`;
+// One card in Connections: the name opens the card, each half opens a path view.
+function pathBox(c) {
+  const half = (act, data, label, text, off) => `<button data-act="${act}" ${data} class="${off ? 'off' : ''}"><span><small>${esc(label)}</small>${text}</span>${icon('next')}</button>`;
+  const halves = c.type === 'Transition'
+    ? [['from', 'From'], ['to', 'To']].map(([end, label]) => (M.inMap(c[end])
+      ? half('path', `data-v="${c[end]}" data-side="${c[end + 'Side']}"`, label, `<b>${esc(endText(c[end], c[end + 'Side']))}</b>`)
+      : half('card', `data-v="${c.id}"`, label, c[end] ? `${esc(M.anyCard(c[end]).name)}: not in your map` : 'Not set', true)))
+    : [1, 2].map((side) => {
+      const w = M.ways(c.id, side);
+      const text = [w.in.length && count(w.in.length, 'in'), w.out.length && count(w.out.length, 'out')].filter(Boolean).map((t) => `<b>${t}</b>`).join('');
+      return half('path', `data-v="${c.id}" data-side="${side}"`, M.sideName(c, side), text || 'No paths yet', !text);
+    });
+  return `<div class="pbox"><button class="name" data-act="card" data-v="${c.id}">${esc(c.name)}</button><div class="halves">${halves.join('')}</div></div>`;
+}
+function techRow(c, flat) {
+  const plain = (id) => (id ? M.anyCard(id).name : '?');
+  const sub = c.type === 'Transition' ? `${plain(c.from)} → ${plain(c.to)}${M.isConnected(c) ? '' : ', not connected yet'}` : c.type === 'Submission' ? c.target || (flat ? c.type : '') : flat ? c.kind || c.type : '';
+  return `<button class="tech" data-act="card" data-v="${c.id}"><span><b>${esc(c.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${icon('next')}</button>`;
+}
+
+// ---------- Screen: filter and sort ----------
+function screenFilter() {
+  const chips = (list, cur, act) => `<div class="chips">${list.map(([v, t]) => `<button data-act="${act}" data-v="${esc(v)}" aria-pressed="${v === cur}">${esc(t)}</button>`).join('')}</div>`;
+  const of = M.liveCards().filter((c) => c.type === filter.type);
+  const kinds = sortKinds(of.map(kindName)).map((k) => [k, `${k} (${of.filter((c) => kindName(c) === k).length})`]);
+  const title = { Position: 'Family', Submission: 'Type of submission', Transition: 'Kind of transition' }[filter.type];
+  return `<button class="dim" data-act="back" aria-label="Close the filter"></button><div class="scroll sheet"><div style="display:flex;align-items:center;justify-content:space-between"><h2 style="font-size:24px">Filter and sort</h2><button class="link" data-act="filter-clear">Clear</button></div>
+    <h3>Type</h3>${chips([['', 'All'], ...TYPES.map((t) => [t, t])], filter.type, 'filter-type')}
+    ${filter.type ? `<h3>${title}</h3>${chips([['*', 'All'], ...kinds], filter.kind ?? '*', 'filter-kind')}` : ''}
+    <h3>Sort</h3>${chips([['type', 'By type'], ['az', 'A to Z'], ['za', 'Z to A']], filter.sort, 'filter-sort')}
+    <button class="main" style="margin-top:28px;flex:none" data-act="back">Show ${plural(filtered().length, 'technique', 'techniques')}</button></div>`;
+}
+
+// ---------- Screen: path view, one side of a position or submission ----------
+const backButton = () => `<button class="tool" data-act="return">${icon('back')}<span class="cut">${esc(seen().back || 'My map')}</span></button>`;
+const nameSide = (c, side) => `${esc(c.name)} <span>(${esc(M.sideName(c, side).toLowerCase())})</span>`;
+function wayTree(list, end, inward, here = '') {
+  const leaf = (g) => `<div class="to"><div class="leaf"><button data-act="path" data-v="${g.id}" data-side="${g.side}"><span><b>${esc(g.card.name)}</b> (${esc(M.sideName(g.card, g.side).toLowerCase())})</span>${icon('next')}</button>${g.rows.map((t) => `<button data-act="card" data-v="${t.id}"><span>${esc(t.name)}</span>${t.kind && t.kind !== 'Entry' ? `<small>${esc(t.kind)}</small>` : ''}</button>`).join('')}</div></div>`;
+  return `<div class="tree ink ${inward ? 'in' : ''}">${M.groupWays(list, end).map(leaf).join('')}${here}</div>`;
+}
+function screenPath(id) {
+  const c = M.anyCard(id), side = sideNow(id), w = M.ways(id, side);
+  const key = M.detailsOf(id, side, M.defaultVariation(id)).find((d) => d.key);
+  const here = `<div class="here">${nameSide(c, side)}</div>`;
+  return `<div class="top" style="padding-left:12px">${backButton()}<button class="icon" data-act="map-search" aria-label="Search the map">${icon('search')}</button></div>
+    <div class="scroll" style="padding-top:0"><button class="row2" data-act="card" data-v="${c.id}" data-side="${side}"><h1>${esc(c.name)}</h1><span class="link">Open card</span></button>
+    <div style="margin-top:8px">${sw([[1, c.side1], [2, c.side2]], side, 'see-side')}</div>
+    ${key ? `<p style="margin-top:12px;line-height:1.45"><mark class="out">${esc(key.text)}</mark></p>` : ''}
+    ${w.in.length ? `<h2 class="way">${count(w.in.length, 'in')}</h2>${wayTree(w.in, 'from', true, here)}` : `<h2 class="way none">No ways in yet</h2>${here}`}
+    ${w.out.length ? `<h2 class="way">${count(w.out.length, 'out')}</h2>${wayTree(w.out, 'to')}` : '<h2 class="way none">No ways out yet</h2>'}</div>${navBar()}`;
+}
+
+// ---------- Screen: technique card ----------
+const ARROW = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 8h12M9 4l4 4-4 4"/></svg>';
+const you = (d) => (d.entryId ? `You, ${niceDate(M.detailDate(d), { day: 'numeric', month: 'short' })}` : '');
+const safeLink = (s) => { try { const u = new URL(s); return /^https?:$/.test(u.protocol) ? u : null; } catch { return null; } };
+function strip(c, side) {
+  const mid = `<div class="now"><small>This card</small><b>${esc(c.name)}</b></div>`;
+  let ends;
+  if (c.type === 'Transition') {
+    ends = [['Before', 'from'], ['After', 'to']].map(([label, end]) => {
+      const s = c[end + 'Side'], e = c[end] && M.anyCard(c[end]);
+      if (!e) return `<div class="none"><small>${label}</small>Not set</div>`;
+      if (!M.inMap(c[end])) return `<div class="none"><small>${label}</small><b>${esc(e.name)}</b>not in your map</div>`;
+      return `<button data-act="card" data-v="${c[end]}" data-side="${s}"><small>${label}</small><b>${esc(e.name)}</b><span>${esc(M.sideName(e, s).toLowerCase())}</span></button>`;
+    });
+  } else {
+    const w = M.ways(c.id, side);
+    ends = [['Before', 'in'], ['After', 'out']].map(([label, way]) => (w[way].length
+      ? `<button data-act="see-list" data-v="${way}" aria-expanded="${seen().list === way}"><small>${label}</small><b>${count(w[way].length, way)}</b></button>`
+      : `<div class="none"><small>${label}</small>No ways ${way} yet</div>`));
+  }
+  return `<div class="strip">${ends[0]}${ARROW}${mid}${ARROW}${ends[1]}</div>`;
+}
+function wayList(c, side) {
+  const way = seen().list, list = way ? M.ways(c.id, side)[way] : [];
+  if (!list.length) return '';
+  const [end, word] = way === 'in' ? ['from', 'From'] : ['to', 'To'];
+  return `<div class="ways">${list.map((t) => `<button data-act="card" data-v="${t.id}"><span><b>${esc(t.name)}</b><small>${word} ${esc(M.anyCard(t[end]).name.toLowerCase())}</small></span>${icon('next')}</button>`).join('')}</div>`;
+}
+function screenCard(id) {
+  const c = M.anyCard(id), tr = c.type === 'Transition', side = sideNow(id);
+  const vars = M.variationsOf(id);
+  const variation = vars.some((v) => v.id === seen().variation) ? seen().variation : M.defaultVariation(id);
+  const details = M.detailsOf(id, side, variation), key = details.find((d) => d.key), rest = details.filter((d) => d !== key);
+  const steps = M.stepsOf(id, side, variation), video = M.videoOf(id, side, variation), link = video && safeLink(video.link);
+  const also = tr && M.isConnected(c) ? M.ways(c.from, c.fromSide).out.filter((t) => t.id !== c.id) : [];
+  const missing = tr ? [...new Set([c.from, c.to])].filter((e) => e && !M.inMap(e)) : [];
+  const kind = [c.kind || c.type, c.target, tagText(c.tag)].filter(Boolean).join(', ').toLowerCase().replace(/^./, (x) => x.toUpperCase());
+  const sides = sw([[1, c.side1], [2, c.side2]], side, 'see-side');
+  const path = !tr || M.inMap(c.from) ? `<button class="link start" data-act="path" data-v="${tr ? c.from : c.id}" data-side="${tr ? c.fromSide : side}">Open path view</button>` : '';
+  const yt = link && /(^|\.)(youtube\.com|youtu\.be)$/.test(link.hostname);
+  return `<div class="top" style="padding-left:12px">${backButton()}</div>
+    <div class="scroll card" style="padding-top:2px"><h1>${esc(c.name)}</h1><p class="soft" style="font-size:16px;margin-top:5px">${esc(kind)}</p>
+    ${tr ? '' : sides}${strip(c, side)}${tr ? '' : wayList(c, side)}
+    ${missing.map((e) => `<div class="box"><p>${esc(M.anyCard(e).name)} is not in your map, so this card is not in the path view yet.</p><button class="link" data-act="add-missing" data-v="${e}">Add ${esc(M.anyCard(e).name)}</button></div>`).join('')}
+    ${path}
+    ${vars.length > 1 ? `<div class="chips">${vars.map((v) => `<button data-act="see-variation" data-v="${v.id}" aria-pressed="${v.id === variation}">${esc(v.name)}</button>`).join('')}</div>` : ''}
+    ${tr ? sides : ''}
+    ${key ? `<section><p class="keylabel">${icon('star', 'var(--mark)')}Key point${key.entryId ? `<span class="mine">${you(key)}</span>` : ''}</p><p class="key ${key.entryId ? 'mine' : ''}"><mark class="out">${esc(key.text)}</mark></p></section>` : ''}
+    ${rest.length ? `<section><h2>Details</h2>${rest.map((d) => `<p class="item ${d.entryId ? 'mine' : ''}">${d.entryId ? `<small>${you(d)}</small>` : ''}${esc(d.text)}</p>`).join('')}</section>` : ''}
+    ${link ? `<section><h2>Video</h2><a class="video" href="${esc(link.href)}" target="_blank" rel="noopener noreferrer"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="14" fill="#1E2430"/><path d="M11 8.5v11l9-5.5z" fill="#fff"/></svg><span><b>Watch the full movement</b><small>${video.creator ? `By ${esc(video.creator)}. ` : ''}Opens ${yt ? 'YouTube' : esc(link.hostname)}, needs internet</small></span></a></section>` : ''}
+    ${steps.length ? `<section><h2>Steps</h2><ol>${steps.map((s) => `<li>${esc(s.text)}</li>`).join('')}</ol></section>` : ''}
+    ${details.length || link || steps.length ? '' : '<p class="soft" style="margin-top:24px">Nothing on this side yet. You can add something when you log a class.</p>'}
+    ${also.length ? `<section><h2>Also from ${esc(endText(c.from, c.fromSide).replace(/^./, (x) => x.toLowerCase()))}</h2>${also.map((t) => `<button class="next" data-act="card" data-v="${t.id}"><span>${esc(t.name)}</span>${icon('next')}</button>`).join('')}</section>` : ''}
+    ${c.notes ? `<section><h2>My notes</h2><p class="mine" style="white-space:pre-wrap">${esc(c.notes)}</p></section>` : ''}</div>`;
 }
 
 // ---------- Screen: Log class, find the technique ----------
 function screenFind() {
-  const classLine = `<div class="top" style="padding:0 20px"><span>${esc(niceDate(draft.date))}</span>${sw([['Gi', 'Gi'], ['No-gi', 'No-gi']], draft.tag, 'tag', 'small')}</div>
+  const classLine = `<div class="top" style="padding:0 20px"><label class="date"><span>${esc(niceDate(draft.date))}</span>${icon('edit')}<input type="date" data-date aria-label="Date of the class" value="${draft.date}" max="${M.today()}"></label>${sw([['Gi', 'Gi'], ['No-gi', 'No-gi']], draft.tag, 'tag', 'small')}</div>
     <label class="topic"><input data-in="topic" aria-label="Topic" placeholder="Add a topic (optional)" value="${esc(draft.topic)}" enterkeyhint="done"></label>`;
   return `<div class="top"><h1 style="font-size:26px">Log class</h1><button class="icon" data-act="home" aria-label="Close">${icon('close')}</button></div>
     ${draft.lastSaved ? `<p class="saved">${icon('check')}${esc(draft.lastSaved)} saved</p>` : ''}${classLine}
@@ -236,14 +378,14 @@ function screenDone() {
     if (!rows.has(c.id) || e.isNew) rows.set(c.id, { c, isNew: e.isNew });
   });
   const two = (id, side) => { const c = M.anyCard(id); return `<b>${esc(c.name)}</b> <span>(${esc(M.sideName(c, side).toLowerCase())})</span>`; };
-  const trees = [...starts.values()].map((s) => `<p style="margin-top:28px;font-size:20px">${two(s.c.from, s.c.fromSide)}</p><div class="tree">${[...s.ends.values()].map((x) => `<div class="to"><div class="leaf"><p>${two(x.c.to, x.c.toSide)}</p>${[...x.rows.values()].map((r) => `<p>${esc(r.c.name)}<small>${r.isNew ? 'New' : 'Updated'}</small></p>`).join('')}</div></div>`).join('')}</div>`).join('');
+  const trees = [...starts.values()].map((s) => `<p style="margin-top:28px;font-size:20px">${two(s.c.from, s.c.fromSide)}</p><div class="tree">${[...s.ends.values()].map((x) => `<div class="to"><div class="leaf"><p>${two(x.c.to, x.c.toSide)}</p>${[...x.rows.values()].map((r) => `<button class="mine" data-act="card" data-v="${r.c.id}"><span>${esc(r.c.name)}</span><small>${r.isNew ? 'New' : 'Updated'}</small></button>`).join('')}</div></div>`).join('')}</div>`).join('');
   const newOut = new Set(linked.filter(({ e }) => e.isNew).map(({ c }) => c.id)).size;
   const first = starts.size === 1 && [...starts.values()][0].c;
   const words = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
   const lead = first && newOut ? `${words[newOut] || newOut} new ${newOut === 1 ? 'way' : 'ways'} out of ${M.anyCard(first.from).name.toLowerCase()}.` : `${plural(es.length, 'technique', 'techniques')} logged.`;
   const n = M.counts();
   return `<div class="scroll" style="padding-top:36px"><h1>Class saved</h1><p class="soft" style="margin-top:6px">${esc(lead)}</p>${trees}
-  ${rest.length ? `<h3 class="sub" style="margin-top:26px">${linked.length ? 'Also logged' : 'In your map'}</h3>${rest.map(({ e, c }) => `<div class="tech"><b>${esc(c.name)}</b><small>${esc(c.type)}, ${e.isNew ? 'new' : 'updated'}${M.isConnected(c) ? '' : ', not connected yet'}</small></div>`).join('')}` : ''}
+  ${rest.length ? `<h3 class="sub" style="margin-top:26px">${linked.length ? 'Also logged' : 'In your map'}</h3>${rest.map(({ e, c }) => `<button class="tech" data-act="card" data-v="${c.id}"><span><b>${esc(c.name)}</b><small>${esc(c.type)}, ${e.isNew ? 'new' : 'updated'}${M.isConnected(c) ? '' : ', not connected yet'}</small></span>${icon('next')}</button>`).join('')}` : ''}
   <div class="nums"><div><b>${n.classes} <span>+1</span></b>${n.classes === 1 ? 'class' : 'classes'} logged</div><div><b>${n.techniques}${last.added ? ` <span>+${last.added}</span>` : ''}</b>${n.techniques === 1 ? 'technique' : 'techniques'} in your map</div></div>
   <p style="margin-top:20px">Logged in <b>${clock(last.seconds)}</b>. <span class="soft">Timer for the 2-minute test.</span></p>
   ${M.needsBackup() ? '<button class="link" style="align-self:flex-start;margin-top:8px" data-act="backup">Save a backup</button>' : ''}
@@ -291,12 +433,20 @@ async function share() {
 // ---------- Drawing ----------
 const SCREENS = {
   '#/': screenMap, '#/log': screenFind, '#/log/new': screenCreate, '#/log/from': () => screenEnd('from'), '#/log/to': () => screenEnd('to'),
-  '#/log/detail': screenDetail, '#/log/done': screenDone, '#/backup': screenBackup,
+  '#/log/detail': screenDetail, '#/log/done': screenDone, '#/backup': screenBackup, '#/filter': screenFilter,
 };
+// Cards and paths have the card's ID in their address.
+function screenAt(h) {
+  const [, name, id] = h.split('/');
+  if (name === 'card' && M.inMap(id)) return () => screenCard(id);
+  if (name === 'path' && M.inMap(id) && M.anyCard(id).type !== 'Transition') return () => screenPath(id);
+  return SCREENS[h];
+}
 let shown = '';
 function render() {
   let h = location.hash || '#/';
-  if (!SCREENS[h]) h = '#/';
+  if (arriving) { history.replaceState(arriving, ''); arriving = null; }
+  if (!screenAt(h)) h = '#/';
   if (h.startsWith('#/log') && h !== '#/log/done' && !draft) h = '#/';
   if (h === '#/log/detail' && !draft.tech) h = '#/log';
   if (['#/log/new', '#/log/from', '#/log/to'].includes(h) && !draft.newCard) h = '#/log';
@@ -304,9 +454,9 @@ function render() {
   if ((location.hash || '#/') !== h) history.replaceState(null, '', h);
   const same = shown === h;
   const box = app.querySelector('.scroll,.form');
-  const top = same && box ? box.scrollTop : 0;
+  const top = same && box ? box.scrollTop : seen().top || 0;
   if (!same) { endQ = ''; sure = false; if (h !== '#/backup') pending = null; }
-  app.innerHTML = SCREENS[h]();
+  app.innerHTML = screenAt(h)();
   shown = h;
   const now = app.querySelector('.scroll,.form');
   if (now) now.scrollTop = top;
@@ -343,6 +493,19 @@ function startTech(tech) {
 const DO = {
   home: () => go('#/'), back: () => history.back(), log: startLog, backup: () => go('#/backup'),
   soon: (v) => toast(v),
+  return: () => (seen().back ? history.back() : go('#/')),
+  card: (v, d) => openCard(v, +d.side || 0), path: (v, d) => openPath(v, +d.side),
+  'see-side': (v) => { note({ side: +v, list: null }); render(); },
+  'see-variation': (v) => { note({ variation: v }); render(); },
+  'see-list': (v) => { note({ list: seen().list === v ? null : v }); render(); },
+  'add-missing': async (v) => { const { name } = M.anyCard(v); await M.addMissing(v); render(); toast(`${name} is in your map now.`); },
+  'map-view': async (v) => { await setMeta('mapView', v); render(); },
+  'map-search': () => { mapQ = ''; filter = { ...NO_FILTER }; go('#/'); },
+  filter: () => visit('#/filter'),
+  'filter-type': (v) => { filter = { ...filter, type: v, kind: null }; render(); },
+  'filter-kind': (v) => { filter.kind = v === '*' ? null : v; render(); },
+  'filter-sort': (v) => { filter.sort = v; render(); },
+  'filter-clear': () => { filter = { ...NO_FILTER }; render(); },
   tag: (v) => { draft.tag = v; setMeta('lastTag', v); if (draft.classId) M.updateClass(draft.classId, { tag: v }); keep(); render(); },
   pick: (v) => {
     const again = [...draft.entries].reverse().find((id) => mem.entries.get(id)?.cardId === M.resolve(v));
@@ -437,6 +600,7 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('input', (e) => {
   const k = e.target.dataset.in, v = e.target.value;
   if (!k) return;
+  if (k === 'mapQ') { mapQ = v; document.getElementById('maplist').innerHTML = mapList(); return; }
   if (k === 'endQ') { endQ = v; document.getElementById('ends').innerHTML = endHits(location.hash.endsWith('from') ? 'from' : 'to'); return; }
   if (k === 'lineText') {
     const id = e.target.dataset.id;
@@ -453,6 +617,11 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) e.target.blur(); });
 document.addEventListener('change', async (e) => {
+  if (e.target.matches('[data-date]') && e.target.value && e.target.value <= M.today()) {
+    draft.date = e.target.value;
+    try { if (draft.classId) await M.updateClass(draft.classId, { date: draft.date }); await keep(); } catch (err) { saveFailed(err); }
+    render();
+  }
   if (e.target.dataset.tick) { draft.tech[e.target.dataset.tick] = e.target.checked; keep(); }
   if (e.target.id === 'file' && e.target.files[0]) {
     try { pending = M.readBackup(await e.target.files[0].text()); render(); } catch (err) { toast(err.message); }
@@ -489,7 +658,7 @@ try {
   draft = getMeta('draft') || null;
   if (draft?.tech) draft.tech = { edits: {}, stars: {}, editing: null, entryId: null, ...draft.tech }; // drafts from version 0.1
   // A class left open on another day is closed by itself; an unsaved note is kept.
-  if (draft && draft.date !== M.today() && !draft.text && !draft.more.length && !hasEdits()) {
+  if (draft && (draft.started || draft.date) !== M.today() && !draft.text && !draft.more.length && !hasEdits()) {
     if (draft.classId) await finishClass(); else draft = null;
     last = null;
   }

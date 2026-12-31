@@ -56,6 +56,19 @@ export function detailsOf(id, side, variation) {
 }
 export const detailDate = (d) => { const e = d.entryId && mem.entries.get(d.entryId); return e ? mem.classes.get(e.classId)?.date : null; };
 
+export function stepsOf(id, side, variation) {
+  const r = resolve(id);
+  const list = CAT.has(r) ? CAT.get(r).steps : [...mem.steps.values()].filter((s) => s.cardId === r);
+  return list.filter((s) => !s.deleted && s.side === side && (s.variation || null) === (variation || null)).sort(byOrder);
+}
+// A variation without its own video shows the one for the whole card.
+export function videoOf(id, side, variation) {
+  const r = resolve(id);
+  const list = (CAT.has(r) ? CAT.get(r).videos : [...mem.videos.values()].filter((v) => v.cardId === r))
+    .filter((v) => !v.deleted && v.side === side && v.link).sort(byOrder);
+  return list.find((v) => variation && v.variation === variation) || list.find((v) => !v.variation) || null;
+}
+
 // The side you logged last; if never logged, the side with more connections; then side 1.
 export function defaultSide(id) {
   const r = resolve(id);
@@ -218,11 +231,38 @@ export async function updateClass(id, fields) {
   const b = batch();
   b.put('classes', { ...b.get('classes', id), ...fields });
   await b.commit();
+  await setMeta('changed', Date.now());
 }
 
 // ---------- Counts, always calculated ----------
 export const counts = () => ({ classes: mem.classes.size, techniques: liveCards().length });
 export const isConnected = (t) => t.type !== 'Transition' || (inMap(t.from) && inMap(t.to));
+
+// ---------- Paths, always calculated from the transition cards ----------
+const byName = (a, b) => a.name.localeCompare(b.name);
+export const transitions = () => liveCards().filter((c) => c.type === 'Transition' && isConnected(c));
+export function ways(id, side) {
+  const r = resolve(id);
+  const at = (end) => transitions().filter((t) => resolve(t[end]) === r && t[end + 'Side'] === side).sort(byName);
+  return { in: at('to'), out: at('from') };
+}
+// Ways that share the same other end are shown together: positions first, then A to Z.
+export function groupWays(list, end) {
+  const groups = new Map();
+  list.forEach((t) => {
+    const id = resolve(t[end]), side = t[end + 'Side'], k = `${id}|${side}`;
+    if (!groups.has(k)) groups.set(k, { id, side, card: anyCard(id), rows: [] });
+    groups.get(k).rows.push(t);
+  });
+  return [...groups.values()].sort((a, b) => (a.card.type !== 'Position') - (b.card.type !== 'Position') || byName(a.card, b.card) || a.side - b.side);
+}
+// Adds the start or end that a transition is waiting for.
+export async function addMissing(catId) {
+  const b = batch();
+  addFromCatalog(b, catId);
+  await b.commit();
+  await setMeta('changed', Date.now());
+}
 
 // ---------- Backup ----------
 export function backupText() {

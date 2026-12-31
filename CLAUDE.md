@@ -11,7 +11,8 @@ Never commit the owner's class notes, backups, spreadsheet or feedback. Those li
 - `js/app.js`: the screens. Each is a function returning HTML; taps go through the `DO` table.
 - `js/catalog.js`: generated from the owner's spreadsheet. Don't edit by hand.
 - `sw.js`: offline copy and updates.
-- `tests/flow.py`: walks through the app at phone size.
+- `tests/flow.py`: walks through capture and backup at phone size. `tests/map.py`: My map, filter, path view and card.
+- Each step in the phone's history keeps its own state (`history.state`): where you came from, the side, the variation and the scroll. Move with `visit`, change with `note`.
 
 ## Rules to protect
 - The keyboard opens only when the user taps a text box. Never call `focus()` on one.
@@ -25,6 +26,6 @@ Never commit the owner's class notes, backups, spreadsheet or feedback. Those li
 - Don't host or copy content from athletes. Link only.
 
 ## Releasing
-1. Run `python3 tests/flow.py`; every line must say PASS.
+1. Run `python3 tests/flow.py` and `python3 tests/map.py`; every line must say PASS.
 2. Change `VERSION` in both `sw.js` and `js/app.js`, and add new files to `FILES` in `sw.js`.
 3. Push to `main`. GitHub Pages publishes it, and phones offer the update on My map.
