@@ -1,8 +1,9 @@
 // The screens. Each one is a function that returns HTML; taps are handled in one place at the bottom.
 import { open, mem, getMeta, setMeta } from './store.js';
 import * as M from './model.js';
+import * as E from './edit.js';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 const app = document.getElementById('app');
 const toastEl = document.getElementById('toast');
 
@@ -11,7 +12,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const ICON = {
   close: 'M5 5l10 10M15 5L5 15', plus: 'M10 4v12M4 10h12', search: 'M9 14.5a5.5 5.5 0 100-11 5.5 5.5 0 000 11zM13.5 13.5L17 17',
   check: 'M4 10.5l4 4 8-9', edit: 'M4 16l.8-3.4L13 4.4l2.6 2.6-8.2 8.2z', back: 'M12 5l-5 5 5 5', list: 'M4 5.5h12M4 10h12M4 14.5h12',
-  next: 'M8 5l5 5-5 5', filter: 'M3 5h14M6 10h8M8.5 15h3', map: 'M4 3v14M4 6h5M4 14h5M12 4h5v4h-5zM12 12h5v4h-5z',
+  next: 'M8 5l5 5-5 5', down: 'M5 8l5 5 5-5', move: 'M4 7.5h12M4 12.5h12', filter: 'M3 5h14M6 10h8M8.5 15h3', map: 'M4 3v14M4 6h5M4 14h5M12 4h5v4h-5zM12 12h5v4h-5z',
   book: 'M4 3.5h9a3 3 0 013 3v10H7a3 3 0 01-3-3zM4 13.5a3 3 0 013-3h9', chat: 'M4 4h12v9H9l-4 3.5V13H4z',
   star: 'M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z',
 };
@@ -95,15 +96,15 @@ function screenMap() {
   const n = M.counts();
   const going = draft && (draft.entries.length || draft.text || draft.tech) ? `<div class="box" style="margin-top:18px"><p>${draft.entries.length ? `Class in progress: ${plural(draft.entries.length, 'technique', 'techniques')} saved.` : 'You started logging a class.'}</p><div class="pair" style="gap:24px"><button class="link" data-act="log">Continue</button>${draft.entries.length ? '<button class="link" style="text-decoration:none" data-act="finish-open">Finish it</button>' : ''}</div></div>` : '';
   const install = installEvent ? '<div class="box" style="margin-top:18px"><p>Add the app to your home screen to open it without internet and keep your data safe.</p><button class="link" data-act="install">Add to home screen</button></div>' : '';
-  const remind = M.needsBackup() ? '<div class="box" style="margin-top:18px"><p>You have classes that are not in a backup yet.</p><button class="link" data-act="backup">Save a backup</button></div>' : '';
+  const remind = M.needsBackup() ? '<div class="box" style="margin-top:18px"><p>You have changes that are not in a backup yet.</p><button class="link" data-act="backup">Save a backup</button></div>' : '';
   const head = `<div style="display:flex;justify-content:space-between;align-items:center"><h1>${n.techniques ? 'My map' : 'Start your map'}</h1><button class="link" data-act="backup">Backup</button></div>`;
   if (!n.techniques) {
-    return `<div class="scroll">${head}<p style="margin-top:6px">Log a class to add your first techniques. They join your map here.</p>${going}${install}</div>${navBar()}`;
+    return `<div class="scroll">${head}<p style="margin-top:6px">Log a class to add your first techniques. They join your map here.</p>${pendingEdit()}${going}${install}<button class="make" style="margin-top:14px" data-act="new-card">${icon('plus')}New card, without logging a class</button></div>${navBar()}`;
   }
-  return `<div class="scroll">${head}<p class="soft" style="margin-top:6px">${plural(n.techniques, 'technique', 'techniques')}, ${plural(n.classes, 'class', 'classes')}</p>${going}${install}${remind}
+  return `<div class="scroll">${head}<p class="soft" style="margin-top:6px">${plural(n.techniques, 'technique', 'techniques')}, ${plural(n.classes, 'class', 'classes')}</p>${pendingEdit()}${going}${install}${remind}
     <div style="margin-top:16px">${sw([['paths', 'Connections'], ['list', 'Techniques']], mapView(), 'map-view')}</div>
     <div class="pair" style="margin-top:14px"><label class="search thin">${icon('search')}<input data-in="mapQ" type="search" aria-label="Search my map" placeholder="Search my map" value="${esc(mapQ)}" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="search"></label><button class="filter" data-act="filter">${icon('filter')}Filter</button></div>
-    <div id="maplist">${mapList()}</div></div>${navBar()}`;
+    <div id="maplist">${mapList()}</div><button class="make" style="margin-top:18px" data-act="new-card">${icon('plus')}New card</button></div>${navBar()}`;
 }
 const mapView = () => getMeta('mapView') || 'paths';
 const kindName = (c) => c.kind || 'Other';
@@ -114,7 +115,7 @@ function mapList() {
   const found = q && new Set(M.search(q, (c) => M.inMap(c.id)).map((r) => r.c.id));
   const list = filtered().filter((c) => !q || found.has(c.id)).sort((a, b) => a.name.localeCompare(b.name));
   const on = filter.type ? `<div class="on"><span>Showing: ${esc(filter.type.toLowerCase())}s${filter.kind ? `, ${esc(filter.kind.toLowerCase())}` : ''}</span><button class="link" data-act="filter-clear">Show all</button></div>` : '';
-  if (!list.length) return `${on}<p style="margin-top:22px">${q ? `Nothing called “${esc(q)}” in ${filter.type ? 'this part of your map' : 'your map'}.` : 'Nothing here.'}</p>`;
+  if (!list.length) return `${on}<p style="margin-top:22px">${q ? `Nothing called “${esc(q)}” in ${filter.type ? 'this part of your map' : 'your map'}.` : 'Nothing here.'}</p>${q ? `<button class="make" data-act="new-card" data-v="${esc(q)}">${icon('plus')}<span>Create “${esc(q)}” as a new card</span></button>` : ''}`;
   const show = mapView() === 'paths' ? pathBox : techRow;
   if (filter.sort !== 'type') return `${on}<div class="cards" style="margin-top:20px">${(filter.sort === 'za' ? list.reverse() : list).map((c) => show(c, true)).join('')}</div>`;
   return on + TYPES.map((t) => {
@@ -178,17 +179,18 @@ function screenPath(id) {
 
 // ---------- Screen: technique card ----------
 const ARROW = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 8h12M9 4l4 4-4 4"/></svg>';
-const you = (d) => (d.entryId ? `You, ${niceDate(M.detailDate(d), { day: 'numeric', month: 'short' })}` : '');
+const you = (d) => { const at = M.detailDate(d); return at ? `You, ${niceDate(at, { day: 'numeric', month: 'short' })}` : 'You'; };
 const safeLink = (s) => { try { const u = new URL(s); return /^https?:$/.test(u.protocol) ? u : null; } catch { return null; } };
-function strip(c, side) {
+function strip(c, side, act = 'card', ends2 = {}) {
   const mid = `<div class="now"><small>This card</small><b>${esc(c.name)}</b></div>`;
   let ends;
   if (c.type === 'Transition') {
     ends = [['Before', 'from'], ['After', 'to']].map(([label, end]) => {
+      if (ends2[end]) return `<div class="none"><small>${label}</small><b>${esc(ends2[end].name || M.anyCard(c[end]).name)}</b>added when you save</div>`;
       const s = c[end + 'Side'], e = c[end] && M.anyCard(c[end]);
       if (!e) return `<div class="none"><small>${label}</small>Not set</div>`;
       if (!M.inMap(c[end])) return `<div class="none"><small>${label}</small><b>${esc(e.name)}</b>not in your map</div>`;
-      return `<button data-act="card" data-v="${c[end]}" data-side="${s}"><small>${label}</small><b>${esc(e.name)}</b><span>${esc(M.sideName(e, s).toLowerCase())}</span></button>`;
+      return `<button data-act="${act}" data-v="${c[end]}" data-side="${s}"><small>${label}</small><b>${esc(e.name)}</b><span>${esc(M.sideName(e, s).toLowerCase())}</span></button>`;
     });
   } else {
     const w = M.ways(c.id, side);
@@ -198,16 +200,17 @@ function strip(c, side) {
   }
   return `<div class="strip">${ends[0]}${ARROW}${mid}${ARROW}${ends[1]}</div>`;
 }
-function wayList(c, side) {
+function wayList(c, side, act = 'card') {
   const way = seen().list, list = way ? M.ways(c.id, side)[way] : [];
   if (!list.length) return '';
   const [end, word] = way === 'in' ? ['from', 'From'] : ['to', 'To'];
-  return `<div class="ways">${list.map((t) => `<button data-act="card" data-v="${t.id}"><span><b>${esc(t.name)}</b><small>${word} ${esc(M.anyCard(t[end]).name.toLowerCase())}</small></span>${icon('next')}</button>`).join('')}</div>`;
+  return `<div class="ways">${list.map((t) => `<button data-act="${act}" data-v="${t.id}"><span><b>${esc(t.name)}</b><small>${word} ${esc(M.anyCard(t[end]).name.toLowerCase())}</small></span>${icon('next')}</button>`).join('')}</div>`;
 }
+const variationNow = (id) => (M.variationsOf(id).some((v) => v.id === seen().variation) ? seen().variation : M.defaultVariation(id));
 function screenCard(id) {
   const c = M.anyCard(id), tr = c.type === 'Transition', side = sideNow(id);
   const vars = M.variationsOf(id);
-  const variation = vars.some((v) => v.id === seen().variation) ? seen().variation : M.defaultVariation(id);
+  const variation = variationNow(id);
   const details = M.detailsOf(id, side, variation), key = details.find((d) => d.key), rest = details.filter((d) => d !== key);
   const steps = M.stepsOf(id, side, variation), video = M.videoOf(id, side, variation), link = video && safeLink(video.link);
   const also = tr && M.isConnected(c) ? M.ways(c.from, c.fromSide).out.filter((t) => t.id !== c.id) : [];
@@ -216,21 +219,206 @@ function screenCard(id) {
   const sides = sw([[1, c.side1], [2, c.side2]], side, 'see-side');
   const path = !tr || M.inMap(c.from) ? `<button class="link start" data-act="path" data-v="${tr ? c.from : c.id}" data-side="${tr ? c.fromSide : side}">Open path view</button>` : '';
   const yt = link && /(^|\.)(youtube\.com|youtu\.be)$/.test(link.hostname);
-  return `<div class="top" style="padding-left:12px">${backButton()}</div>
+  return `<div class="top" style="padding-left:12px">${backButton()}<button class="tool" style="font-weight:600;padding:0 10px" data-act="edit" data-v="${id}">Edit</button></div>${edit?.id === id && edit.changed ? `<div style="flex:none;padding:0 20px">${pendingEdit()}</div>` : ''}
     <div class="scroll card" style="padding-top:2px"><h1>${esc(c.name)}</h1><p class="soft" style="font-size:16px;margin-top:5px">${esc(kind)}</p>
     ${tr ? '' : sides}${strip(c, side)}${tr ? '' : wayList(c, side)}
     ${missing.map((e) => `<div class="box"><p>${esc(M.anyCard(e).name)} is not in your map, so this card is not in the path view yet.</p><button class="link" data-act="add-missing" data-v="${e}">Add ${esc(M.anyCard(e).name)}</button></div>`).join('')}
     ${path}
-    ${vars.length > 1 ? `<div class="chips">${vars.map((v) => `<button data-act="see-variation" data-v="${v.id}" aria-pressed="${v.id === variation}">${esc(v.name)}</button>`).join('')}</div>` : ''}
+    ${vars.length > 1 ? `<div class="chips">${vars.map((v) => `<button data-act="see-variation" data-v="${v.id}" aria-pressed="${v.id === variation}">${esc(v.name)}</button>`).join('')}<button class="plus" data-act="add-variation" data-v="${id}" aria-label="Add a variation">${icon('plus')}</button></div>` : `<button class="tool soft start" style="margin-top:0" data-act="add-variation" data-v="${id}">${icon('plus')}Add a variation</button>`}
     ${tr ? sides : ''}
-    ${key ? `<section><p class="keylabel">${icon('star', 'var(--mark)')}Key point${key.entryId ? `<span class="mine">${you(key)}</span>` : ''}</p><p class="key ${key.entryId ? 'mine' : ''}"><mark class="out">${esc(key.text)}</mark></p></section>` : ''}
-    ${rest.length ? `<section><h2>Details</h2>${rest.map((d) => `<p class="item ${d.entryId ? 'mine' : ''}">${d.entryId ? `<small>${you(d)}</small>` : ''}${esc(d.text)}</p>`).join('')}</section>` : ''}
+    ${key ? `<section><p class="keylabel">${icon('star', 'var(--mark)')}Key point${M.isMine(key) ? `<span class="mine">${you(key)}</span>` : ''}</p><p class="key ${M.isMine(key) ? 'mine' : ''}"><mark class="out">${esc(key.text)}</mark></p></section>` : ''}
+    ${rest.length ? `<section><h2>Details</h2>${rest.map((d) => `<p class="item ${M.isMine(d) ? 'mine' : ''}">${M.isMine(d) ? `<small>${you(d)}</small>` : ''}${esc(d.text)}</p>`).join('')}</section>` : ''}
+    ${details.length ? `<button class="make" data-act="add-detail" data-v="${id}">${icon('plus')}Add a detail</button>` : ''}
     ${link ? `<section><h2>Video</h2><a class="video" href="${esc(link.href)}" target="_blank" rel="noopener noreferrer"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="14" fill="#1E2430"/><path d="M11 8.5v11l9-5.5z" fill="#fff"/></svg><span><b>Watch the full movement</b><small>${video.creator ? `By ${esc(video.creator)}. ` : ''}Opens ${yt ? 'YouTube' : esc(link.hostname)}, needs internet</small></span></a></section>` : ''}
     ${steps.length ? `<section><h2>Steps</h2><ol>${steps.map((s) => `<li>${esc(s.text)}</li>`).join('')}</ol></section>` : ''}
-    ${details.length || link || steps.length ? '' : '<p class="soft" style="margin-top:24px">Nothing on this side yet. You can add something when you log a class.</p>'}
+    ${details.length || link || steps.length ? '' : '<p class="soft" style="margin-top:24px">Nothing on this side yet. Tap Edit to add something.</p>'}
     ${also.length ? `<section><h2>Also from ${esc(endText(c.from, c.fromSide).replace(/^./, (x) => x.toLowerCase()))}</h2>${also.map((t) => `<button class="next" data-act="card" data-v="${t.id}"><span>${esc(t.name)}</span>${icon('next')}</button>`).join('')}</section>` : ''}
-    ${c.notes ? `<section><h2>My notes</h2><p class="mine" style="white-space:pre-wrap">${esc(c.notes)}</p></section>` : ''}</div>`;
+    <section><h2>My notes</h2>${c.notes ? `<p class="mine" style="white-space:pre-wrap">${esc(c.notes)}</p>` : `<button class="make" data-act="add-note" data-v="${id}">${icon('plus')}Add a note</button>`}</section></div>`;
 }
+
+// ---------- Screen: card editor. Works on a copy, saved on the phone at every change, like the class log. ----------
+let edit = null;
+let returning = null; // what the card shows after the editor: the same side and variation
+let jump = ''; // the part of the screen to show first
+const keepEdit = (changed = true) => {
+  if (changed) edit.changed = true;
+  if (changed && undoEdit) { undoEdit = null; toastEl.hidden = true; } // Undo is for the last thing you did only
+  return setMeta('edit', edit).catch(saveFailed);
+};
+const dropEdit = () => { edit = null; return setMeta('edit', null); };
+const editName = () => edit.card.name.trim() || 'a new card';
+function pendingEdit() {
+  if (!edit?.changed) return '';
+  return `<div class="box" style="margin:10px 0 8px"><p>Your changes to <b>${esc(editName())}</b> are not saved yet.</p><div class="pair" style="gap:24px"><button class="link" data-act="ed-resume">Continue</button><button class="tool" data-act="ed-discard">Discard them</button></div></div>`;
+}
+const atSlot = (x) => x.side === edit.side && x.variation === edit.variation;
+const field = (label, input) => `<label class="fld">${label}${input}</label>`;
+const textBox = (key, value, more = '') => `<input class="field" data-ed="${key}" value="${esc(value)}" enterkeyhint="done" ${more}>`;
+function pickBox(f, label) {
+  const c = edit.card, open = edit.open === f, list = M.valuesFor(c.type, f);
+  const own = c[f] && !list.includes(c[f]) ? c[f] : '';
+  return `<div class="fld">${label}<button class="field pick" data-act="ed-open" data-v="${f}" aria-expanded="${open}"><span class="${c[f] ? '' : 'soft'}">${esc(c[f] || 'Choose')}</span>${icon('down')}</button>
+    ${open ? `<div class="chips">${list.map((v) => `<button data-act="ed-value" data-f="${f}" data-v="${esc(v)}" aria-pressed="${v === c[f]}">${esc(v)}</button>`).join('')}</div>${textBox(f, own, 'placeholder="Or write your own" aria-label="Write your own"')}` : ''}</div>`;
+}
+function endBox(end, label) {
+  const n = edit.ends[end], c = edit.card;
+  const text = n?.create ? endLabel(n) : c[end] ? endText(c[end], c[end + 'Side']) : '';
+  const wait = n ? 'Not in your map yet. It is added when you save.' : c[end] && !M.inMap(c[end]) ? 'Not in your map, so this card is not connected.' : '';
+  return `<div class="fld">${label}<button class="field pick" data-act="ed-end" data-v="${end}"><span class="${text ? '' : 'soft'}">${esc(text || 'Choose')}</span>${icon('down')}</button>${wait ? `<small>${wait}</small>` : ''}</div>`;
+}
+function edLine(x, i) {
+  const step = i !== null, mine = !step && (x.entryId || x.own || (x.was !== undefined && x.text.trim() !== x.was));
+  const lead = step ? `<b class="num">${i || ''}</b>` : `<button class="icon" data-act="ed-star" data-v="${x.id}" aria-pressed="${x.key}" aria-label="Key point">${icon('star', x.key ? 'var(--mark)' : 'none')}</button>`;
+  if (x.deleted) return `<li data-id="${x.id}"><s class="soft grow">${esc(x.text)}</s><button class="link" data-act="ed-undelete" data-v="${x.id}">Undo</button></li>`;
+  if (edit.editing === x.id) {
+    return `<li data-id="${x.id}" id="at-line" class="open"><textarea class="small" data-ed="line" data-id="${x.id}" aria-label="${step ? 'Step' : 'Detail'}" placeholder="${step ? 'One short step' : 'One thing to remember'}" autocapitalize="sentences">${esc(x.text)}</textarea><div class="tools"><button class="tool" data-act="ed-delete" data-v="${x.id}">${icon('close')}Delete</button><button class="link" data-act="ed-done">Done</button></div></li>`;
+  }
+  return `<li data-id="${x.id}">${lead}<button class="grow ${mine ? 'mine' : ''}" data-act="ed-line" data-v="${x.id}">${esc(x.text)}</button><button class="icon grip" data-drag aria-label="Move. Use the arrow keys or drag">${icon('move')}</button></li>`;
+}
+function videoBoxes(variation, label = '') {
+  const v = E.videoAt(edit, edit.side, variation) || { link: '', creator: '' }, at = `data-at="${variation || ''}"`;
+  return `${label}${field('Link', `<input class="field" type="url" inputmode="url" data-ed="link" ${at} value="${esc(v.link)}" autocapitalize="off" autocomplete="off" enterkeyhint="done">`)}${field('Creator (for credit)', textBox('creator', v.creator, at))}`;
+}
+function screenEdit() {
+  const c = edit.card, tr = c.type === 'Transition', vars = edit.variations, many = vars.length > 0;
+  const top = `<div class="top ed"><button class="tool" data-act="ed-cancel">Cancel</button><b>${edit.id ? 'Edit card' : 'New card'}</b><button class="save" data-act="ed-save">Save</button></div>
+    ${edit.leaving ? `<div class="box" style="margin:8px 20px 0;flex:none"><p>Leave without saving your changes to ${esc(editName())}?</p><div style="display:flex;gap:24px"><button class="link" data-act="ed-discard">Leave</button><button class="tool" data-act="ed-stay">Keep editing</button></div></div>` : ''}`;
+  const name = field('Name', textBox('name', c.name));
+  const type = edit.id || edit.copyOf ? '' : `<div class="fld">What is it?${sw(TYPES.map((t) => [t, t]), c.type, 'ed-type')}</div>`;
+  if (!c.type) return `${top}<div class="scroll edit">${name}${type}</div>`;
+  const sides = sw([[1, c.side1.trim() || M.SIDES[c.type][0]], [2, c.side2.trim() || M.SIDES[c.type][1]]], edit.side, 'ed-side');
+  const rename = edit.open === 'sides' ? `<div class="pair">${field('First side', textBox('side1', c.side1))}${field('Second side', textBox('side2', c.side2))}</div><small>The first side is always the top or the attack.</small>` : '<button class="tool soft start" data-act="ed-open" data-v="sides">Rename the sides</button>';
+  const notes = `<section id="at-notes"><h2>My notes</h2><textarea class="small" data-ed="notes" aria-label="My notes" placeholder="Anything else, in your own words" autocapitalize="sentences">${esc(c.notes)}</textarea></section>`;
+  const fields = `${name}${type}<div class="fld">Works in${sw([['Gi', 'Gi'], ['No-gi', 'No-gi'], ['Both', 'Both']], c.tag, 'ed-tag')}</div>
+    ${pickBox('kind', c.type === 'Position' ? 'Family' : 'Type')}${c.type === 'Submission' ? pickBox('target', 'Target area') : ''}${tr ? endBox('from', 'From') + endBox('to', 'To') : ''}`;
+  const details = edit.details.filter(atSlot), steps = edit.steps.filter(atSlot);
+  let n = 0;
+  const moves = edit.sure ? M.movesOf(edit.id).length : 0;
+  const now = vars.find((v) => v.id === edit.variation);
+  const original = edit.copyOf && M.anyCard(edit.copyOf);
+  return `${top}<div class="scroll edit">
+    ${edit.id ? `<div>${strip({ ...c, id: edit.id }, edit.side, 'ed-go', edit.ends)}${tr ? '' : wayList({ id: edit.id }, edit.side, 'ed-go')}<small style="margin-top:8px">${tr ? 'Tap Before or After to save this card and edit that one.' : 'Tap Before or After to pick a card. This one is saved first.'}</small></div>` : ''}
+    ${original ? `<div class="box"><p>This is a copy of ${esc(original.name)}. The original stays as it is.${tr ? ' If this is only a slightly different way of doing it, a variation inside the original fits better.' : ''}</p></div>` : ''}
+    ${many ? '<hr><div><h2>Whole card</h2><small>The same for every variation.</small></div>' : ''}${fields}
+    ${many ? `${rename}${notes}<hr><div id="at-variations"><h2>Variations</h2><small>Pick one. Everything below belongs to that variation only.</small></div>
+    <div class="chips">${vars.map((v) => `<button data-act="ed-variation" data-v="${v.id}" aria-pressed="${v.id === edit.variation}">${esc(v.name)}</button>`).join('')}<button class="plus" data-act="ed-add-variation" aria-label="Add a variation">${icon('plus')}</button></div>
+    ${field('Name of this variation', textBox('varName', now.name))}` : `<button class="make" data-act="ed-add-variation">${icon('plus')}Add a variation</button>`}
+    ${sides}${many ? '' : rename}
+    <section><h2>Details</h2><small>Tap a line to change or delete it. Star the one key point; the old one stays in the list.</small><ul data-list="details">${details.map((x) => edLine(x, null)).join('')}</ul><button class="make" data-act="ed-add" data-v="details">${icon('plus')}Add a detail</button></section>
+    <section><h2>Video</h2>${many ? `<small>Leave it empty to show the whole card’s video.</small>${videoBoxes(edit.variation)}${videoBoxes(null, '<b style="margin-top:10px">Video for the whole card</b>')}` : videoBoxes(null)}</section>
+    <section><h2>Steps</h2><ul data-list="steps">${steps.map((x) => edLine(x, x.deleted ? 0 : ++n)).join('')}</ul><button class="make" data-act="ed-add" data-v="steps">${icon('plus')}Add a step</button></section>
+    ${many ? `<button class="tool red start" data-act="ed-del-variation">Delete ${esc(now.name)}</button>` : notes}
+    ${edit.id ? `<div class="end2">${edit.sure ? `<div class="box" id="at-sure"><p>Delete <b>${esc(c.name)}</b>? ${moves ? `${plural(moves, 'move uses', 'moves use')} this card. ${moves === 1 ? 'It stays' : 'They stay'} in your map, not connected, until you add it again.` : 'It leaves your map.'}</p><div class="pair" style="gap:24px"><button class="tool red" data-act="ed-delete-card">Delete card</button><button class="tool" data-act="ed-unsure">Keep it</button></div></div>` : '<button class="tool" style="font-weight:600" data-act="ed-duplicate">Duplicate card</button><button class="tool red" data-act="ed-sure">Delete card</button>'}</div>` : ''}</div>`;
+}
+const edFind = (id) => [...edit.details, ...edit.steps].find((x) => x.id === id);
+// Closes the open line. A new one left empty disappears; an old one left empty keeps its text.
+function settle() {
+  const x = edit.editing && edFind(edit.editing);
+  edit.editing = null;
+  if (x && !x.text.trim()) { if (x.was !== undefined) x.text = x.was; else { edit.details = edit.details.filter((y) => y !== x); edit.steps = edit.steps.filter((y) => y !== x); } }
+}
+const redraw = (changed = true) => { keepEdit(changed); render(); };
+function startEdit(id, side, variation) {
+  if (edit?.changed && edit.id !== id) {
+    setTimeout(toast, 200, `Save or cancel your changes to ${editName()} first.`);
+    edit.origin = null;
+    visit('#/edit');
+    return false;
+  }
+  if (!edit?.changed) edit = E.openEdit(id);
+  edit.side = side || edit.side;
+  if (edit.variations.some((v) => v.id === variation)) edit.variation = variation;
+  Object.assign(edit, { origin: id, leaving: false, sure: false });
+  keepEdit(false);
+  visit('#/edit');
+  return true;
+}
+function addLine(list) {
+  settle();
+  const x = { id: E.tempId(edit), side: edit.side, variation: edit.variation, text: '', key: false, own: true, entryId: null, placed: false, catalogLine: null };
+  if (list === 'details') edit.details.unshift(x); else edit.steps.push(x); // your newest detail goes on top
+  edit.editing = x.id;
+  jump = 'at-line';
+}
+function addVariation() {
+  settle();
+  const r = E.addVariation(edit);
+  jump = 'at-variations';
+  setTimeout(toast, 200, `${r.name} starts as a copy of ${r.from}. Change only what is different.`);
+}
+async function saveEdit() {
+  settle();
+  const p = E.problem(edit);
+  if (p) { render(); toast(p); return null; }
+  const id = edit.changed ? await E.saveEdit(edit) : edit.id;
+  return id;
+}
+// After saving or deleting, the editor leaves the phone's history, so Back never returns to it.
+function showCard(id) { history.replaceState({ back: seen().back }, '', '#/card/' + id); render(); }
+function editInput(el) {
+  const k = el.dataset.ed, v = el.value;
+  if (k === 'line') edFind(el.dataset.id).text = v;
+  else if (k === 'varName') edit.variations.find((x) => x.id === edit.variation).name = v;
+  else if (k === 'link' || k === 'creator') {
+    const at = el.dataset.at || null;
+    let x = E.videoAt(edit, edit.side, at);
+    if (!x) edit.videos.push(x = { id: E.tempId(edit), side: edit.side, variation: at, link: '', creator: '' });
+    x[k] = v;
+  } else edit.card[k] = v;
+  keepEdit();
+}
+// The order on the screen becomes the order of the list.
+function takeOrder(ul) {
+  const list = ul.dataset.list, ids = [...ul.children].map((li) => li.dataset.id);
+  if (ids.join() === edit[list].filter(atSlot).map((x) => x.id).join()) return;
+  edit[list] = [...edit[list].filter((x) => !atSlot(x)), ...ids.map(edFind)];
+  if (list === 'details') edit.moved[`${edit.side}|${edit.variation || ''}`] = true;
+  redraw();
+}
+document.addEventListener('pointerdown', (e) => {
+  const grip = e.target.closest('[data-drag]');
+  if (!grip || e.button) return;
+  const li = grip.closest('li'), ul = li.parentElement, box = ul.closest('.scroll'), grab = e.clientY - li.getBoundingClientRect().top;
+  let y = e.clientY, going = true;
+  grip.setPointerCapture(e.pointerId);
+  li.classList.add('drag');
+  const place = () => {
+    li.style.transform = '';
+    const r = li.getBoundingClientRect(), top = y - grab, mid = top + r.height / 2;
+    const up = li.previousElementSibling, down = li.nextElementSibling;
+    const half = (x) => { const q = x.getBoundingClientRect(); return q.top + q.height / 2; };
+    // The neighbor moves, not this line: moving this one would let go of the finger.
+    if (up && mid < half(up)) { li.after(up); return place(); }
+    if (down && mid > half(down)) { li.before(down); return place(); }
+    li.style.transform = `translateY(${top - r.top}px)`;
+  };
+  const scroll = () => {
+    if (!going) return;
+    const r = box.getBoundingClientRect(), by = y < r.top + 60 ? -8 : y > r.bottom - 60 ? 8 : 0;
+    if (by) { box.scrollTop += by; place(); }
+    requestAnimationFrame(scroll);
+  };
+  const move = (m) => { y = m.clientY; place(); };
+  const end = () => {
+    going = false;
+    grip.removeEventListener('pointermove', move);
+    li.style.transform = ''; li.classList.remove('drag');
+    if (ul.isConnected && edit) takeOrder(ul);
+  };
+  grip.addEventListener('pointermove', move);
+  grip.addEventListener('lostpointercapture', end, { once: true });
+  requestAnimationFrame(scroll);
+});
+document.addEventListener('keydown', (e) => {
+  const grip = e.target.closest?.('[data-drag]'), way = { ArrowUp: 'previousElementSibling', ArrowDown: 'nextElementSibling' }[e.key];
+  if (!grip || !way) return;
+  e.preventDefault();
+  const li = grip.closest('li'), other = li[way], id = li.dataset.id;
+  if (!other) return;
+  if (e.key === 'ArrowUp') li.after(other); else li.before(other);
+  takeOrder(li.parentElement);
+  app.querySelector(`li[data-id="${id}"] [data-drag]`)?.focus();
+});
 
 // ---------- Screen: Log class, find the technique ----------
 function screenFind() {
@@ -315,6 +503,7 @@ function endHits(end) {
 // ---------- Screen: one thing to remember ----------
 function screenDetail() {
   const t = draft.tech;
+  if (!t.create) t.variation = M.liveVariation(t.ref, t.variation); // it may have been deleted in the editor
   const c = t.create ? { name: t.create.name, type: t.create.type, side1: M.SIDES[t.create.type][0], side2: M.SIDES[t.create.type][1], tag: draft.tag } : M.anyCard(t.ref);
   const sub = c.type === 'Transition' ? (t.create ? `${endLabel(t.create.from)} → ${endLabel(t.create.to)}` : route(c)) : [c.type, c.kind].filter(Boolean).join(', ');
   const missing = missingEnds(t, c);
@@ -344,7 +533,7 @@ const slot = () => `${draft.tech.side}|${draft.tech.variation || ''}`;
 const newKey = () => draft.keyPoint || draft.more.some((d) => d.key);
 function nowDetail(d) {
   const t = draft.tech, e = t.edits[d.id] || {}, star = t.stars[slot()];
-  return { id: d.id, text: e.text ?? d.text, deleted: e.deleted, date: M.detailDate(d), mine: !!d.entryId || (e.text ?? d.text) !== d.text, key: !newKey() && (star === undefined ? d.key : star === d.id) };
+  return { id: d.id, text: e.text ?? d.text, deleted: e.deleted, date: M.detailDate(d), mine: M.isMine(d) || (e.text ?? d.text) !== d.text, key: !newKey() && (star === undefined ? d.key : star === d.id) };
 }
 const hasEdits = () => !!draft.tech && (Object.values(draft.tech.edits).some((e) => e.deleted || e.text?.trim()) || Object.keys(draft.tech.stars).length > 0);
 function line(d) {
@@ -434,6 +623,7 @@ async function share() {
 const SCREENS = {
   '#/': screenMap, '#/log': screenFind, '#/log/new': screenCreate, '#/log/from': () => screenEnd('from'), '#/log/to': () => screenEnd('to'),
   '#/log/detail': screenDetail, '#/log/done': screenDone, '#/backup': screenBackup, '#/filter': screenFilter,
+  '#/edit': screenEdit, '#/edit/from': () => screenEnd('from'), '#/edit/to': () => screenEnd('to'),
 };
 // Cards and paths have the card's ID in their address.
 function screenAt(h) {
@@ -445,8 +635,10 @@ function screenAt(h) {
 let shown = '';
 function render() {
   let h = location.hash || '#/';
+  const back = returning && h === '#/card/' + returning.card ? returning : null;
+  if (back) { returning = null; note({ side: back.side, variation: back.variation }); }
   if (arriving) { history.replaceState(arriving, ''); arriving = null; }
-  if (!screenAt(h)) h = '#/';
+  if (!screenAt(h) || (h.startsWith('#/edit') && !edit)) h = '#/';
   if (h.startsWith('#/log') && h !== '#/log/done' && !draft) h = '#/';
   if (h === '#/log/detail' && !draft.tech) h = '#/log';
   if (['#/log/new', '#/log/from', '#/log/to'].includes(h) && !draft.newCard) h = '#/log';
@@ -460,8 +652,10 @@ function render() {
   shown = h;
   const now = app.querySelector('.scroll,.form');
   if (now) now.scrollTop = top;
+  if (jump) { document.getElementById(jump)?.scrollIntoView({ block: jump === 'at-variations' ? 'start' : 'center' }); jump = ''; }
   // Nothing here puts the cursor in a text box: the keyboard opens only when you tap one.
   if (!same) { toastEl.hidden = true; offerUpdate(); }
+  if (back?.said) toast(back.said);
   if (h.startsWith('#/log') && h !== '#/log/done') run(); else tick();
 }
 
@@ -489,6 +683,9 @@ function startTech(tech) {
   go('#/log/detail');
 }
 
+let undoEdit = null; // the card before a variation was deleted
+let deleted = null; // the last card deleted, for Undo
+
 // ---------- What each button does ----------
 const DO = {
   home: () => go('#/'), back: () => history.back(), log: startLog, backup: () => go('#/backup'),
@@ -499,6 +696,94 @@ const DO = {
   'see-variation': (v) => { note({ variation: v }); render(); },
   'see-list': (v) => { note({ list: seen().list === v ? null : v }); render(); },
   'add-missing': async (v) => { const { name } = M.anyCard(v); await M.addMissing(v); render(); toast(`${name} is in your map now.`); },
+  edit: (v) => startEdit(v, sideNow(v), variationNow(v)),
+  'add-detail': (v) => { if (startEdit(v, sideNow(v), variationNow(v))) { addLine('details'); keepEdit(false); } },
+  'add-variation': (v) => { if (startEdit(v, sideNow(v), variationNow(v))) { addVariation(); keepEdit(); } },
+  'add-note': (v) => { if (startEdit(v, sideNow(v), variationNow(v))) jump = 'at-notes'; },
+  'new-card': (v) => {
+    if (edit?.changed) return startEdit(null);
+    edit = E.newEdit((v || '').replace(/^./, (x) => x.toUpperCase()));
+    keepEdit();
+    visit('#/edit');
+  },
+  'ed-resume': () => { Object.assign(edit, { origin: shown === '#/card/' + edit.id ? edit.id : null, leaving: false, sure: false }); visit('#/edit'); },
+  'ed-discard': async () => { const inside = shown === '#/edit'; await dropEdit(); if (inside && seen().back) history.back(); else render(); },
+  'ed-cancel': () => {
+    if (edit.changed) { edit.leaving = true; return render(); }
+    return DO['ed-discard']();
+  },
+  'ed-stay': () => { edit.leaving = false; render(); },
+  'ed-save': async () => {
+    const id = await saveEdit();
+    if (!id) return;
+    const { origin, changed } = edit;
+    returning = { card: id, side: edit.side, variation: edit.saved || edit.variation, said: changed ? 'Saved.' : '' };
+    if (!edit.id) mapQ = '';
+    await dropEdit();
+    if (origin === id) history.back(); else showCard(id);
+  },
+  'ed-go': async (v, d) => {
+    const saved = edit.changed, name = editName();
+    if (!await saveEdit()) return;
+    const next = M.resolve(v);
+    edit = { ...E.openEdit(next), origin: null };
+    edit.side = +d.side || M.defaultSide(next);
+    await keepEdit(false);
+    note({ list: null, back: name });
+    shown = ''; note({ top: 0 });
+    render();
+    if (saved) toast(`${name} saved.`);
+  },
+  'ed-type': (v) => { Object.assign(edit.card, { type: v, kind: '', target: '', side1: M.SIDES[v][0], side2: M.SIDES[v][1], from: null, to: null }); edit.ends = {}; redraw(); },
+  'ed-tag': (v) => { edit.card.tag = v; redraw(); },
+  'ed-open': (v) => { edit.open = edit.open === v ? null : v; redraw(false); },
+  'ed-value': (v, d) => { edit.card[d.f] = edit.card[d.f] === v ? '' : v; edit.open = null; redraw(); },
+  'ed-end': (v) => go('#/edit/' + v),
+  'ed-side': (v) => { settle(); edit.side = +v; note({ list: null }); redraw(false); },
+  'ed-variation': (v) => { settle(); edit.variation = v; redraw(false); },
+  'ed-add-variation': () => { addVariation(); redraw(); },
+  'ed-del-variation': () => {
+    settle();
+    const before = structuredClone(edit);
+    const { name } = edit.variations.find((x) => x.id === edit.variation);
+    E.removeVariation(edit, edit.variation);
+    jump = edit.variations.length ? 'at-variations' : '';
+    redraw();
+    undoEdit = before;
+    toast(`${name} deleted.`, ['Undo', 'ed-undo']);
+  },
+  'ed-undo': () => { if (edit && undoEdit) { edit = undoEdit; redraw(); } },
+  'ed-add': (v) => { addLine(v); redraw(false); },
+  'ed-line': (v) => { settle(); edit.editing = v; redraw(false); },
+  'ed-done': () => { settle(); redraw(false); },
+  'ed-star': (v) => { settle(); const x = edFind(v), on = !x.key; edit.details.filter(atSlot).forEach((y) => { y.key = on && y === x; }); redraw(); },
+  'ed-delete': (v) => {
+    const x = edFind(v);
+    if (x.was === undefined) { x.text = ''; settle(); } else { x.text = x.text.trim() ? x.text : x.was; x.deleted = true; x.key = false; edit.editing = null; }
+    redraw();
+  },
+  'ed-undelete': (v) => { edFind(v).deleted = false; redraw(); },
+  'ed-sure': () => { edit.sure = true; jump = 'at-sure'; render(); },
+  'ed-unsure': () => { edit.sure = false; render(); },
+  'ed-duplicate': async () => {
+    const id = await saveEdit();
+    if (!id) return;
+    const { name } = mem.cards.get(id);
+    edit = { ...E.duplicate(id), origin: null };
+    await keepEdit();
+    shown = ''; note({ top: 0, back: name });
+    render();
+  },
+  'ed-delete-card': async () => {
+    const { id } = edit, { name } = mem.cards.get(id);
+    await M.deleteCard(id);
+    await dropEdit();
+    history.replaceState(null, '', '#/');
+    render();
+    deleted = id;
+    toast(`${name} deleted.`, ['Undo', 'undelete-card']);
+  },
+  'undelete-card': async () => { await M.addMissing(deleted); toastEl.hidden = true; render(); },
   'map-view': async (v) => { await setMeta('mapView', v); render(); },
   'map-search': () => { mapQ = ''; filter = { ...NO_FILTER }; go('#/'); },
   filter: () => visit('#/filter'),
@@ -524,6 +809,17 @@ const DO = {
   'new-type': (v) => { draft.newCard.type = v; keep(); render(); },
   end: (v) => go('#/log/' + v),
   'end-pick': (_, d) => {
+    if (location.hash.startsWith('#/edit')) {
+      const end = d.end, side = +d.side, c = edit.card;
+      delete edit.ends[end];
+      c[end + 'Side'] = side;
+      c[end] = d.new ? null : M.resolve(d.id);
+      if (d.new) edit.ends[end] = { create: d.new, name: endQ.trim().replace(/^./, (x) => x.toUpperCase()), side };
+      else if (!M.inMap(d.id)) edit.ends[end] = { add: true, side };
+      if (end === 'to' && !c.kind && (d.new || M.anyCard(d.id).type) === 'Submission') c.kind = 'Entry';
+      keepEdit();
+      return history.back();
+    }
     draft.newCard[d.end] = d.new ? { create: d.new, name: endQ.trim().replace(/^./, (c) => c.toUpperCase()), side: +d.side } : { id: d.id, side: +d.side };
     keep();
     history.back();
@@ -583,11 +879,11 @@ const DO = {
   },
   share, download,
   restore: () => document.getElementById('file').click(),
-  'restore-yes': async () => { await M.restore(pending.data); pending = null; draft = null; render(); toast('Backup restored.'); },
+  'restore-yes': async () => { await M.restore(pending.data); pending = null; draft = null; edit = null; render(); toast('Backup restored.'); },
   'restore-no': () => { pending = null; render(); },
-  undo: async () => { await M.undoRestore(); render(); toast('Back to how it was.'); },
+  undo: async () => { await M.undoRestore(); edit = null; render(); toast('Back to how it was.'); },
   erase: () => { sure = true; render(); }, 'erase-no': () => { sure = false; render(); },
-  'erase-yes': async () => { await M.restore({}); draft = null; sure = false; last = null; render(); toast('Everything erased.'); },
+  'erase-yes': async () => { await M.restore({}); draft = null; edit = null; sure = false; last = null; render(); toast('Everything erased.'); },
   install: async () => { const e = installEvent; installEvent = null; await e.prompt(); render(); },
   update: () => { waiting?.postMessage('update'); },
 };
@@ -598,6 +894,7 @@ document.addEventListener('click', async (e) => {
   try { await DO[b.dataset.act](b.dataset.v, b.dataset); } catch (err) { saveFailed(err); } finally { busy = false; }
 });
 document.addEventListener('input', (e) => {
+  if (e.target.dataset.ed) return editInput(e.target);
   const k = e.target.dataset.in, v = e.target.value;
   if (!k) return;
   if (k === 'mapQ') { mapQ = v; document.getElementById('maplist').innerHTML = mapList(); return; }
@@ -656,6 +953,7 @@ try {
   await open();
   navigator.storage?.persist?.(); // asks Chrome not to clear the data when space is low
   draft = getMeta('draft') || null;
+  edit = getMeta('edit') || null;
   if (draft?.tech) draft.tech = { edits: {}, stars: {}, editing: null, entryId: null, ...draft.tech }; // drafts from version 0.1
   // A class left open on another day is closed by itself; an unsaved note is kept.
   if (draft && (draft.started || draft.date) !== M.today() && !draft.text && !draft.more.length && !hasEdits()) {

@@ -6,6 +6,26 @@ const CAT = new Map(CATALOG.map((c) => [c.id, c]));
 export const isCatalogId = (id) => CAT.has(id);
 export const SIDES = { Position: ['Top', 'Bottom'], Submission: ['Attack', 'Defend'], Transition: ['Attack', 'Defend'] };
 
+// The values the lists start with. Yours are added to them once you use them.
+const VALUES = {
+  kind: {
+    Position: ['Guard', 'Top control', 'Back control', 'Turtle', 'Standing', 'Leg entanglement', 'Scramble'],
+    Submission: ['Joint lock', 'Choke', 'Compression', 'Crank'],
+    Transition: ['Pass', 'Sweep', 'Escape', 'Counter', 'Advance', 'Entry'],
+  },
+  target: { Submission: ['Arm', 'Shoulder', 'Elbow', 'Wrist', 'Knee', 'Ankle', 'Foot', 'Neck', 'Spine', 'Torso'] },
+};
+export function valuesFor(type, field) {
+  const list = [...(VALUES[field][type] || [])];
+  [...CATALOG, ...liveCards()].filter((c) => c.type === type && c[field]).forEach((c) => { if (!list.some((v) => fold(v) === fold(c[field]))) list.push(c[field]); });
+  return list;
+}
+// "sweep " and "Sweep" are the same value.
+export function sameValue(type, field, text) {
+  const t = text.trim();
+  return valuesFor(type, field).find((v) => fold(v) === fold(t)) || t.replace(/^./, (x) => x.toUpperCase());
+}
+
 // ---------- Dates ----------
 export const today = () => {
   const d = new Date();
@@ -23,7 +43,7 @@ function newId() {
   return 'U-' + [...a].map((x) => abc[x % abc.length]).join('');
 }
 // Lines are numbered per card and a number is never used twice, even after deleting.
-function lineId(b, cardId, letter) {
+export function lineId(b, cardId, letter) {
   const card = b.get('cards', cardId);
   const n = (card.counters?.[letter] || 0) + 1;
   b.put('cards', { ...card, counters: { ...card.counters, [letter]: n } });
@@ -45,14 +65,21 @@ const byOrder = (a, b) => a.order - b.order;
 export function variationsOf(id) {
   const r = resolve(id);
   if (CAT.has(r)) return CAT.get(r).variations;
-  return [...mem.variations.values()].filter((v) => v.cardId === r).sort(byOrder);
+  return [...mem.variations.values()].filter((v) => v.cardId === r && !v.deleted).sort(byOrder);
 }
+// A variation that no longer exists falls back to the first one, or to none.
+export function liveVariation(id, variation) {
+  const vs = variationsOf(id);
+  return vs.some((v) => v.id === variation) ? variation : vs[0]?.id || null;
+}
+export const isMine = (d) => !!(d.entryId || d.own);
 export function detailsOf(id, side, variation) {
   const r = resolve(id);
   const list = CAT.has(r) ? CAT.get(r).details : [...mem.details.values()].filter((d) => d.cardId === r);
-  const mine = (d) => (d.entryId ? 0 : 1);
+  // Yours first, the newest on top. Once you move a line, the order you chose stays, and only new lines go above it.
+  const rank = (d) => (d.placed ? 1 : isMine(d) ? 0 : 2);
   return list.filter((d) => !d.deleted && d.side === side && (d.variation || null) === (variation || null))
-    .sort((a, b) => mine(a) - mine(b) || (mine(a) === 0 ? b.order - a.order : a.order - b.order));
+    .sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? b.order - a.order : a.order - b.order));
 }
 export const detailDate = (d) => { const e = d.entryId && mem.entries.get(d.entryId); return e ? mem.classes.get(e.classId)?.date : null; };
 
@@ -123,7 +150,7 @@ export function recentCards(n) {
 }
 
 // ---------- Adding cards ----------
-function newCard(b, fields) {
+export function newCard(b, fields) {
   const id = newId();
   const [side1, side2] = SIDES[fields.type];
   b.put('cards', {
@@ -138,6 +165,9 @@ function newCard(b, fields) {
 export function addFromCatalog(b, catId) {
   const have = copyOf(catId, b);
   if (have) return have.id;
+  // You had it and deleted it: bring yours back, with your notes.
+  const gone = b.all('cards').filter((c) => c.catalogId === catId).pop();
+  if (gone) return bringIn(b, gone.id);
   const c = CAT.get(catId);
   const id = newCard(b, {
     type: c.type, name: c.name, aliases: [...c.aliases], kind: c.kind, target: c.target, tag: c.tag, side1: c.side1, side2: c.side2,
@@ -153,12 +183,33 @@ export function addFromCatalog(b, catId) {
   [['steps', 'S'], ['details', 'D'], ['videos', 'L']].forEach(([store, letter]) => c[store].forEach((x) => {
     b.put(store, { ...x, id: lineId(b, id, letter), cardId: id, variation: vars.get(x.variation), catalogLine: x.id, edited: false });
   }));
-  // Transitions that were waiting for this card now point to your copy.
+  rewire(b, catId, id);
+  return id;
+}
+// Transitions that were waiting for a catalog card now point to your copy.
+function rewire(b, catId, id) {
   liveCards(b).forEach((t) => {
     if (t.from === catId || t.to === catId) b.put('cards', { ...b.get('cards', t.id), from: t.from === catId ? id : t.from, to: t.to === catId ? id : t.to });
   });
+}
+// Puts a card in your map: a copy from the catalog, or one of yours that was deleted.
+export function bringIn(b, id) {
+  if (isCatalogId(id)) return addFromCatalog(b, id);
+  const c = b.get('cards', id);
+  if (c.deleted) {
+    b.put('cards', { ...c, deleted: null });
+    if (c.catalogId) rewire(b, c.catalogId, id);
+  }
   return id;
 }
+// A deleted card is hidden, not erased. Its moves stay, not connected.
+export async function deleteCard(id) {
+  const b = batch();
+  b.put('cards', { ...b.get('cards', id), deleted: today() });
+  await b.commit();
+  await setMeta('changed', Date.now());
+}
+export const movesOf = (id) => liveCards().filter((t) => t.type === 'Transition' && t.id !== id && [t.from, t.to].some((e) => e && resolve(e) === id));
 
 // ---------- Capture ----------
 // tech = { ref } for an existing card or { create: {type, name, from, to} }, plus side, variation, notes, addFrom, addTo, both.
@@ -180,23 +231,25 @@ export async function saveTechnique(draft, tech) {
       type: n.type, name: n.name.trim(), tag: draft.tag, from, fromSide: n.from?.side || null, to, toSide: n.to?.side || null,
       kind: n.type === 'Transition' && toType === 'Submission' ? 'Entry' : '',
     });
-  } else cardId = isCatalogId(tech.ref) ? addFromCatalog(b, tech.ref) : tech.ref;
+  } else cardId = bringIn(b, tech.ref);
 
   [['from', tech.addFrom], ['to', tech.addTo]].forEach(([end, add]) => {
     const id = b.get('cards', cardId)[end];
-    if (id && isCatalogId(id) && add) addFromCatalog(b, id);
+    if (id && add) bringIn(b, id);
   });
 
   const card = b.get('cards', cardId);
   if (needsBothQuestion(card, draft.tag)) b.put('cards', { ...card, bothAsked: true, tag: tech.both === true ? 'Both' : card.tag });
 
   // The chosen variation can be a catalog one; use its copy.
-  const ownVariation = (id) => (id ? b.all('variations').find((v) => v.cardId === cardId && (v.id === id || v.catalogLine === id))?.id || null : null);
+  // If it was deleted in the editor meanwhile, use the first one.
+  const vars = b.all('variations').filter((v) => v.cardId === cardId && !v.deleted).sort(byOrder);
+  const ownVariation = (id) => (vars.find((v) => v.id === id || (id && v.catalogLine === id)) || vars[0])?.id || null;
   const variation = ownVariation(tech.variation);
   const notes = tech.notes.filter((n) => n.text.trim());
   // Reopened: keep the same entry, unless you wrote something new on another side or variation.
   const old = tech.entryId && b.get('entries', tech.entryId);
-  const reuse = old && (!notes.length || (old.side === tech.side && (old.variation || null) === variation));
+  const reuse = old && (!notes.length || (old.side === tech.side && ownVariation(old.variation) === variation));
   const entry = reuse ? old : b.put('entries', { id: newId(), classId: cls.id, cardId, side: tech.side, variation, created: Date.now(), isNew: !before.has(cardId) });
 
   const sameList = (d) => d.cardId === cardId && d.side === tech.side && (d.variation || null) === variation;
@@ -204,7 +257,7 @@ export async function saveTechnique(draft, tech) {
   const ownDetail = (id) => b.all('details').find((d) => d.cardId === cardId && (d.id === id || d.catalogLine === id));
   Object.entries(tech.edits || {}).forEach(([id, e]) => {
     const d = ownDetail(id);
-    if (!d) return;
+    if (!d || d.deleted) return;
     if (e.deleted) b.put('details', { ...d, deleted: today(), key: false });
     // Once you reword a catalog detail it is your own, so it gets the class date like your other notes.
     else if (e.text.trim() && e.text.trim() !== d.text) b.put('details', { ...d, text: e.text.trim(), edited: true, entryId: d.entryId || entry.id });
@@ -257,9 +310,9 @@ export function groupWays(list, end) {
   return [...groups.values()].sort((a, b) => (a.card.type !== 'Position') - (b.card.type !== 'Position') || byName(a.card, b.card) || a.side - b.side);
 }
 // Adds the start or end that a transition is waiting for.
-export async function addMissing(catId) {
+export async function addMissing(id) {
   const b = batch();
-  addFromCatalog(b, catId);
+  bringIn(b, id);
   await b.commit();
   await setMeta('changed', Date.now());
 }
@@ -281,11 +334,13 @@ export async function restore(data) {
   await setMeta('undo', { when: Date.now(), data: snapshot() });
   await replaceAll(data);
   await setMeta('draft', null);
+  await setMeta('edit', null);
 }
 export async function undoRestore() {
   const u = getMeta('undo');
   if (!u) return;
   await replaceAll(u.data);
+  await setMeta('edit', null);
   await setMeta('undo', null);
 }
-export const needsBackup = () => mem.classes.size > 0 && (getMeta('changed') || 0) > (getMeta('backedUp') || 0);
+export const needsBackup = () => mem.cards.size > 0 && (getMeta('changed') || 0) > (getMeta('backedUp') || 0);

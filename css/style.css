@@ -187,3 +187,37 @@ mark.out{margin-left:-4px}
 .card li{counter-increment:s;padding:9px 0 9px 32px;position:relative;font-size:18px}
 .card li::before{content:counter(s);position:absolute;left:0;font-weight:700}
 .next{width:100%;min-height:48px;border-top:1px solid var(--line);padding:8px 0;display:flex;align-items:center;justify-content:space-between;gap:10px}
+
+/* Card editor */
+.make svg{flex:none}
+.card .make{margin-top:6px}
+.chips .plus{width:44px;padding:0;display:flex;align-items:center;justify-content:center}
+.red{color:#A3271F;font-weight:600}
+.top.ed{padding:8px 20px 0;min-height:56px}
+.save{min-height:44px;border-radius:12px;background:var(--ink);color:#fff;padding:0 18px;font-weight:700}
+.edit{gap:16px;padding-top:12px}
+.edit>*{flex:none;margin-top:0}
+.edit hr{width:100%;border:0;border-top:2px solid var(--ink);margin:12px 0 0}
+.edit h2{font-size:20px}
+.edit small{display:block;font-size:16px;line-height:1.4;color:var(--soft);font-weight:400}
+.edit .strip small,.edit .ways small{font-size:14px;line-height:1.2}.edit .strip .now small{color:inherit}
+.edit .ways{margin-top:10px}
+.edit section{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.fld{display:flex;flex-direction:column;gap:6px;font-size:15px;font-weight:600;color:var(--soft);min-width:0}
+.pair .fld{flex:1}
+#at-notes textarea{border:1px solid #8C96A6;border-radius:12px}
+.edit .field{border-radius:12px;padding:0 14px;font-weight:400;color:var(--ink);min-width:0}
+.pick{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pick span{min-width:0}
+.edit .fld .chips{margin:4px 0}.edit .fld .chips button{color:var(--ink)}.edit .fld .chips [aria-pressed=true]{color:#fff}
+.edit .start{margin-top:0}
+.edit ul{margin:0;padding:0;list-style:none}
+.edit li{border-top:1px solid var(--line);padding:6px 0;display:flex;align-items:center;gap:6px;background:var(--paper);min-height:57px}
+.edit li.open{display:block;padding:10px 0 4px}
+.edit li.drag{position:relative;z-index:2;box-shadow:0 2px 12px #1E243033}
+.edit li .icon{flex:none}.edit li .icon:first-child{margin-left:-12px}
+.grow{flex:1;min-width:0;padding:6px 0;font-size:18px;overflow-wrap:anywhere}
+.num{flex:none;width:20px;font-size:18px}
+.grip{margin-right:-12px;touch-action:none;color:var(--soft);cursor:grab}
+.end2{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.end2 .box{flex:1}

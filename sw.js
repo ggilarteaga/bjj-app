@@ -1,10 +1,10 @@
 // Keeps a copy of the app's files on the phone, so it opens without internet.
 // Change VERSION at every release: that is what tells phones there is an update.
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const CACHE = 'bjj-app-' + VERSION;
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/app.js', 'js/model.js', 'js/store.js', 'js/catalog.js',
+  'js/app.js', 'js/model.js', 'js/edit.js', 'js/store.js', 'js/catalog.js',
   'fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2', 'fonts/atkinson-hyperlegible-next-latin-ext-wght-normal.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
