@@ -25,6 +25,13 @@ export function openEdit(id) {
       if (x) e.videos.push({ id: x.id, side, variation: v, link: x.link, creator: x.creator || '' });
     });
   });
+  // Each variation has its own video. One that belonged to the whole card (as in the catalog) goes to every variation without one.
+  if (e.variations.length) [1, 2].forEach((side) => {
+    const whole = videoAt(e, side, null);
+    if (!whole?.link) return;
+    e.variations.filter((v) => !videoAt(e, side, v.id)?.link).forEach((v) => e.videos.push({ id: tempId(e), side, variation: v.id, link: whole.link, creator: whole.creator }));
+    whole.link = '';
+  });
   e.variation = M.defaultVariation(c.id);
   return e;
 }
@@ -49,7 +56,7 @@ export function addVariation(e) {
   if (!e.variations.length) {
     const a = tempId(e);
     e.variations.push({ id: a, name: free() });
-    [...e.details, ...e.steps].forEach((x) => { x.variation = a; });
+    [...e.details, ...e.steps, ...e.videos].forEach((x) => { x.variation = a; });
     [1, 2].forEach((s) => { if (e.moved[`${s}|`]) e.moved[`${s}|${a}`] = true; });
     e.variation = a;
   }
@@ -58,7 +65,11 @@ export function addVariation(e) {
   const own = (x) => x.variation === from;
   e.details.push(...copyLines(e, e.details.filter(own), () => ({ variation: b })));
   e.steps.push(...copyLines(e, e.steps.filter(own), () => ({ variation: b })));
-  [1, 2].forEach((s) => { if (e.moved[`${s}|${from}`]) e.moved[`${s}|${b}`] = true; });
+  [1, 2].forEach((s) => {
+    const v = videoAt(e, s, from);
+    if (v?.link.trim()) e.videos.push({ ...v, id: tempId(e), variation: b });
+    if (e.moved[`${s}|${from}`]) e.moved[`${s}|${b}`] = true;
+  });
   e.variation = b;
   return { name, from: e.variations.find((v) => v.id === from).name };
 }

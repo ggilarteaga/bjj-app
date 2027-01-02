@@ -21,7 +21,9 @@ Never commit the owner's class notes, backups, spreadsheet or feedback. Those li
 - Catalog cards are read-only; adding one makes a full copy with its own IDs. IDs are never reused.
 - One key point per side and variation.
 - Details: the user's own first, newest on top. Once a line is moved, that order stays (`placed`) and only new lines go above it.
-- Cards, lines and variations are hidden with `deleted`, never erased. A deleted card keeps its moves, not connected; adding it again brings back the user's own copy. Anything that lists cards must skip deleted ones.
+- Cards, lines and variations are hidden with `deleted`, never erased. A deleted card keeps its moves, not connected. Undo brings it back as it was; adding a catalog card again makes a clean copy, and its moves connect to it.
+- Each variation has its own video. A new variation starts with a copy of it. Only catalog cards that were never edited still have one video for the whole card.
+- Anything that lists cards must skip deleted ones.
 - Saved data must survive every update. Old backups (format 1) must always restore. Only add fields; if a field must change, write a migration and test it with an old backup.
 - Everything works offline. Nothing the user writes leaves the phone, except the backup file.
 - Escape user text before putting it in HTML (`esc`).

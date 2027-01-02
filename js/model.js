@@ -164,10 +164,7 @@ export function newCard(b, fields) {
 // A full copy with its own IDs. Each line remembers the catalog line it came from.
 export function addFromCatalog(b, catId) {
   const have = copyOf(catId, b);
-  if (have) return have.id;
-  // You had it and deleted it: bring yours back, with your notes.
-  const gone = b.all('cards').filter((c) => c.catalogId === catId).pop();
-  if (gone) return bringIn(b, gone.id);
+  if (have) { rewire(b, catId, have.id); return have.id; }
   const c = CAT.get(catId);
   const id = newCard(b, {
     type: c.type, name: c.name, aliases: [...c.aliases], kind: c.kind, target: c.target, tag: c.tag, side1: c.side1, side2: c.side2,
@@ -186,21 +183,31 @@ export function addFromCatalog(b, catId) {
   rewire(b, catId, id);
   return id;
 }
-// Transitions that were waiting for a catalog card now point to your copy.
+// Transitions that were waiting for a catalog card, or that used a copy you deleted, now point to this one.
 function rewire(b, catId, id) {
-  liveCards(b).forEach((t) => {
-    if (t.from === catId || t.to === catId) b.put('cards', { ...b.get('cards', t.id), from: t.from === catId ? id : t.from, to: t.to === catId ? id : t.to });
+  const old = new Set([catId, ...b.all('cards').filter((c) => c.deleted && c.catalogId === catId).map((c) => c.id)]);
+  b.all('cards').forEach((t) => {
+    if (old.has(t.from) || old.has(t.to)) b.put('cards', { ...t, from: old.has(t.from) ? id : t.from, to: old.has(t.to) ? id : t.to });
   });
 }
-// Puts a card in your map: a copy from the catalog, or one of yours that was deleted.
+// Puts a card in your map. A catalog card you deleted comes back as a clean copy; one you created yourself comes back as it was.
 export function bringIn(b, id) {
   if (isCatalogId(id)) return addFromCatalog(b, id);
   const c = b.get('cards', id);
-  if (c.deleted) {
-    b.put('cards', { ...c, deleted: null });
-    if (c.catalogId) rewire(b, c.catalogId, id);
-  }
+  if (!c.deleted) return id;
+  return CAT.has(c.catalogId) ? addFromCatalog(b, c.catalogId) : undelete(b, id);
+}
+function undelete(b, id) {
+  const c = b.get('cards', id);
+  if (c.deleted) b.put('cards', { ...c, deleted: null });
   return id;
+}
+// Undo, right after deleting: the card exactly as it was.
+export async function undoDelete(id) {
+  const b = batch();
+  undelete(b, id);
+  await b.commit();
+  await setMeta('changed', Date.now());
 }
 // A deleted card is hidden, not erased. Its moves stay, not connected.
 export async function deleteCard(id) {
@@ -231,7 +238,7 @@ export async function saveTechnique(draft, tech) {
       type: n.type, name: n.name.trim(), tag: draft.tag, from, fromSide: n.from?.side || null, to, toSide: n.to?.side || null,
       kind: n.type === 'Transition' && toType === 'Submission' ? 'Entry' : '',
     });
-  } else cardId = bringIn(b, tech.ref);
+  } else cardId = isCatalogId(tech.ref) ? addFromCatalog(b, tech.ref) : undelete(b, tech.ref); // deleted while you were logging it: keep what you wrote
 
   [['from', tech.addFrom], ['to', tech.addTo]].forEach(([end, add]) => {
     const id = b.get('cards', cardId)[end];

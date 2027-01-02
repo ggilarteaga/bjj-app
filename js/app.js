@@ -3,7 +3,7 @@ import { open, mem, getMeta, setMeta } from './store.js';
 import * as M from './model.js';
 import * as E from './edit.js';
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.4.1';
 const app = document.getElementById('app');
 const toastEl = document.getElementById('toast');
 
@@ -275,9 +275,9 @@ function edLine(x, i) {
   }
   return `<li data-id="${x.id}">${lead}<button class="grow ${mine ? 'mine' : ''}" data-act="ed-line" data-v="${x.id}">${esc(x.text)}</button><button class="icon grip" data-drag aria-label="Move. Use the arrow keys or drag">${icon('move')}</button></li>`;
 }
-function videoBoxes(variation, label = '') {
+function videoBoxes(variation) {
   const v = E.videoAt(edit, edit.side, variation) || { link: '', creator: '' }, at = `data-at="${variation || ''}"`;
-  return `${label}${field('Link', `<input class="field" type="url" inputmode="url" data-ed="link" ${at} value="${esc(v.link)}" autocapitalize="off" autocomplete="off" enterkeyhint="done">`)}${field('Creator (for credit)', textBox('creator', v.creator, at))}`;
+  return `${field('Link', `<input class="field" type="url" inputmode="url" data-ed="link" ${at} value="${esc(v.link)}" autocapitalize="off" autocomplete="off" enterkeyhint="done">`)}${field('Creator (for credit)', textBox('creator', v.creator, at))}`;
 }
 function screenEdit() {
   const c = edit.card, tr = c.type === 'Transition', vars = edit.variations, many = vars.length > 0;
@@ -293,6 +293,7 @@ function screenEdit() {
     ${pickBox('kind', c.type === 'Position' ? 'Family' : 'Type')}${c.type === 'Submission' ? pickBox('target', 'Target area') : ''}${tr ? endBox('from', 'From') + endBox('to', 'To') : ''}`;
   const details = edit.details.filter(atSlot), steps = edit.steps.filter(atSlot);
   let n = 0;
+  const clean = edit.sure && mem.cards.get(edit.id).catalogId ? ' If you add it again from the catalog, it comes back clean, without your changes and notes.' : '';
   const moves = edit.sure ? M.movesOf(edit.id).length : 0;
   const now = vars.find((v) => v.id === edit.variation);
   const original = edit.copyOf && M.anyCard(edit.copyOf);
@@ -305,10 +306,10 @@ function screenEdit() {
     ${field('Name of this variation', textBox('varName', now.name))}` : `<button class="make" data-act="ed-add-variation">${icon('plus')}Add a variation</button>`}
     ${sides}${many ? '' : rename}
     <section><h2>Details</h2><small>Tap a line to change or delete it. Star the one key point; the old one stays in the list.</small><ul data-list="details">${details.map((x) => edLine(x, null)).join('')}</ul><button class="make" data-act="ed-add" data-v="details">${icon('plus')}Add a detail</button></section>
-    <section><h2>Video</h2>${many ? `<small>Leave it empty to show the whole card’s video.</small>${videoBoxes(edit.variation)}${videoBoxes(null, '<b style="margin-top:10px">Video for the whole card</b>')}` : videoBoxes(null)}</section>
+    <section><h2>Video</h2>${videoBoxes(edit.variation)}</section>
     <section><h2>Steps</h2><ul data-list="steps">${steps.map((x) => edLine(x, x.deleted ? 0 : ++n)).join('')}</ul><button class="make" data-act="ed-add" data-v="steps">${icon('plus')}Add a step</button></section>
     ${many ? `<button class="tool red start" data-act="ed-del-variation">Delete ${esc(now.name)}</button>` : notes}
-    ${edit.id ? `<div class="end2">${edit.sure ? `<div class="box" id="at-sure"><p>Delete <b>${esc(c.name)}</b>? ${moves ? `${plural(moves, 'move uses', 'moves use')} this card. ${moves === 1 ? 'It stays' : 'They stay'} in your map, not connected, until you add it again.` : 'It leaves your map.'}</p><div class="pair" style="gap:24px"><button class="tool red" data-act="ed-delete-card">Delete card</button><button class="tool" data-act="ed-unsure">Keep it</button></div></div>` : '<button class="tool" style="font-weight:600" data-act="ed-duplicate">Duplicate card</button><button class="tool red" data-act="ed-sure">Delete card</button>'}</div>` : ''}</div>`;
+    ${edit.id ? `<div class="end2">${edit.sure ? `<div class="box" id="at-sure"><p>Delete <b>${esc(c.name)}</b>? ${moves ? `${plural(moves, 'move uses', 'moves use')} this card. ${moves === 1 ? 'It stays' : 'They stay'} in your map, not connected, until you add it again.` : 'It leaves your map.'}${clean}</p><div class="pair" style="gap:24px"><button class="tool red" data-act="ed-delete-card">Delete card</button><button class="tool" data-act="ed-unsure">Keep it</button></div></div>` : '<button class="tool" style="font-weight:600" data-act="ed-duplicate">Duplicate card</button><button class="tool red" data-act="ed-sure">Delete card</button>'}</div>` : ''}</div>`;
 }
 const edFind = (id) => [...edit.details, ...edit.steps].find((x) => x.id === id);
 // Closes the open line. A new one left empty disappears; an old one left empty keeps its text.
@@ -783,7 +784,7 @@ const DO = {
     deleted = id;
     toast(`${name} deleted.`, ['Undo', 'undelete-card']);
   },
-  'undelete-card': async () => { await M.addMissing(deleted); toastEl.hidden = true; render(); },
+  'undelete-card': async () => { await M.undoDelete(deleted); toastEl.hidden = true; render(); },
   'map-view': async (v) => { await setMeta('mapView', v); render(); },
   'map-search': () => { mapQ = ''; filter = { ...NO_FILTER }; go('#/'); },
   filter: () => visit('#/filter'),
